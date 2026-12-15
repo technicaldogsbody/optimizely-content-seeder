@@ -109,7 +109,10 @@ public static class AiPromptBuilder
 
         int maxParagraphs = Math.Max(1, brief.MaxParagraphs);
         string schema = BuildSchema(fields, _ => $"The {target} translation of the original text.");
-        return new AiContentRequest(typeName, targetLanguage, system.ToString().TrimEnd(), user.ToString().TrimEnd(), fields, schema);
+        return new AiContentRequest(typeName, targetLanguage, system.ToString().TrimEnd(), user.ToString().TrimEnd(), fields, schema)
+        {
+            Kind = AiRequestKind.Translate,
+        };
     }
 
     /// <summary>
@@ -215,6 +218,9 @@ public static class AiPromptBuilder
         user.AppendLine("Reply with a JSON object containing exactly these fields, each holding only the rewritten text. Use plain text only: no markdown, and no HTML tags of any kind.");
 
         return new AiContentRequest(typeName, language, system.ToString().TrimEnd(), user.ToString().TrimEnd(), fields,
-            BuildSchema(fields, f => $"The rewritten text. {Requirement(f)}"));
+            BuildSchema(fields, f => $"The rewritten text. {Requirement(f)}"))
+        {
+            Kind = AiRequestKind.Shorten,
+        };
     }
 }

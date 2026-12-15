@@ -73,6 +73,8 @@ public class Startup
             {
                 ai.Bind(o); // Model, Effort, MaxOutputTokens, UseJsonSchema…
                 o.DisplayName = aiProvider;
+                // Chat transcripts, whichever provider is chosen. Files land in App_Data/ContentSeeder/Transcripts.
+                seeder.GetSection("AiTranscripts").Bind(o.Transcripts);
             });
         }
     }

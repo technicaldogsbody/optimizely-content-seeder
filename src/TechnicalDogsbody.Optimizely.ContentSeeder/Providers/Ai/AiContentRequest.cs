@@ -10,6 +10,19 @@ public enum AiTextFieldKind
     RichText,
 }
 
+/// <summary>What an AI request asks the model to do.</summary>
+public enum AiRequestKind
+{
+    /// <summary>Write the first draft of a content item from the writing brief.</summary>
+    Write,
+
+    /// <summary>Translate a content item from the master language.</summary>
+    Translate,
+
+    /// <summary>Shorten texts that broke a word or character limit.</summary>
+    Shorten,
+}
+
 /// <summary>A property the AI provider should write.</summary>
 /// <param name="Name">The property name, which is also the key of the field in the model's JSON reply.</param>
 /// <param name="Kind">Whether the text is short plain text or rich text.</param>
@@ -36,4 +49,8 @@ public sealed record AiContentRequest(
     string SystemPrompt,
     string UserPrompt,
     IReadOnlyList<AiTextField> Fields,
-    string JsonSchema);
+    string JsonSchema)
+{
+    /// <summary>What the request asks the model to do. Default: <see cref="AiRequestKind.Write"/>.</summary>
+    public AiRequestKind Kind { get; init; } = AiRequestKind.Write;
+}

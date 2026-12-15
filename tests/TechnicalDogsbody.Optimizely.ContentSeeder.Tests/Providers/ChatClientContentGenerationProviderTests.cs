@@ -13,6 +13,7 @@ using TechnicalDogsbody.Optimizely.ContentSeeder.Definitions;
 using TechnicalDogsbody.Optimizely.ContentSeeder.Extensions;
 using TechnicalDogsbody.Optimizely.ContentSeeder.AI;
 using TechnicalDogsbody.Optimizely.ContentSeeder.Options;
+using TechnicalDogsbody.Optimizely.ContentSeeder.Providers.Ai;
 using TechnicalDogsbody.Optimizely.ContentSeeder.Providers.Bogus;
 using Xunit;
 using OptionsFactory = Microsoft.Extensions.Options.Options;
@@ -173,5 +174,111 @@ public class ChatClientContentGenerationProviderTests
             services.Single(d => d.ServiceType == typeof(IContentGenerationProvider)).ImplementationType);
         Assert.Same(client, sp.GetRequiredKeyedService<IChatClient>(ChatClientContentGenerationProvider.ClientKey));
         Assert.Null(sp.GetService<IChatClient>());
+    }
+
+    [Fact]
+    public async Task PopulateAsync_TranscriptsDisabled_WritesNoFiles()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "cs-transcripts-" + Guid.NewGuid().ToString("N"));
+        var client = new FakeChatClient(_ => Reply("""{"Heading":"Hello"}"""));
+
+        await Provider(client, o => o.Transcripts.Directory = dir).PopulateAsync(new FakeHero(), Props, "en", typeof(FakeHero));
+
+        Assert.False(Directory.Exists(dir));
+    }
+
+    [Fact]
+    public async Task PopulateAsync_TranscriptsEnabled_WritesDateStampedJsonAndText()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "cs-transcripts-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var client = new FakeChatClient(_ => Reply("""{"Heading":"Find your next adventure"}"""));
+
+            var provider = Provider(client, o => o.Transcripts = new ChatTranscriptOptions { Enabled = true, Directory = dir });
+            await provider.PopulateAsync(new FakeHero(), Props, "en", typeof(FakeHero));
+            await provider.PopulateAsync(new FakeHero(), Props, "en", typeof(FakeHero));
+
+            string stem = Path.Combine(dir, $"content-seeder-chats-{DateTimeOffset.Now:yyyy-MM-dd}");
+            string[] lines = File.ReadAllLines(stem + ".jsonl");
+            Assert.Equal(2, lines.Length);
+            using var doc = JsonDocument.Parse(lines[0]);
+            var root = doc.RootElement;
+            Assert.Equal("Write", root.GetProperty("kind").GetString());
+            Assert.Equal("Test", root.GetProperty("provider").GetString());
+            Assert.Equal("llama3.2:3b", root.GetProperty("model").GetString());
+            Assert.Equal(nameof(FakeHero), root.GetProperty("contentType").GetString());
+            Assert.Equal("Completed", root.GetProperty("outcome").GetString());
+            var messages = root.GetProperty("messages").EnumerateArray().ToList();
+            Assert.Equal(["system", "user", "assistant"], messages.Select(m => m.GetProperty("role").GetString()));
+            Assert.Contains("Find your next adventure", messages[2].GetProperty("content").GetString());
+            Assert.Equal(JsonValueKind.Object, root.GetProperty("jsonSchema").ValueKind);
+
+            // The explainer heads the day's text file once, and the folder gets a README describing both files.
+            string text = File.ReadAllText(stem + ".txt");
+            Assert.StartsWith("CONTENT SEEDER - AI CHAT TRANSCRIPT FOR ", text);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, "THE CHATS FOLLOW"));
+            Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(text, "--- SYSTEM PROMPT").Count);
+            Assert.Contains("Kind       Write - ", text);
+            Assert.Contains("Item       FakeHero, English (en)", text);
+            Assert.Contains("--- MODEL REPLY", text);
+            Assert.Contains("Find your next adventure", text);
+            Assert.Contains("THE .jsonl FILE", File.ReadAllText(Path.Combine(dir, "README.txt")));
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PopulateAsync_TranscriptsEnabled_RecordsFailedChats()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "cs-transcripts-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var client = new FakeChatClient(_ => throw new HttpRequestException("busy", null, HttpStatusCode.ServiceUnavailable));
+
+            await Provider(client, o => o.Transcripts = new ChatTranscriptOptions { Enabled = true, Directory = dir, Format = ChatTranscriptFormat.Json })
+                .PopulateAsync(new FakeHero(), Props, "en", typeof(FakeHero));
+
+            string stem = Path.Combine(dir, $"content-seeder-chats-{DateTimeOffset.Now:yyyy-MM-dd}");
+            Assert.False(File.Exists(stem + ".txt"));
+            using var doc = JsonDocument.Parse(Assert.Single(File.ReadAllLines(stem + ".jsonl")));
+            Assert.Equal("Failed", doc.RootElement.GetProperty("outcome").GetString());
+            Assert.Contains("busy", doc.RootElement.GetProperty("error").GetString());
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void UseAiForContentSeeder_TranscriptsEnabledWithoutDirectory_FailsValidation()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddContentSeeder();
+        services.UseAiForContentSeeder(_ => new FakeChatClient(_ => Reply("{}")), o =>
+        {
+            o.Model = "llama3.2:3b";
+            o.Transcripts = new ChatTranscriptOptions { Enabled = true, Directory = " " };
+        });
+        using var sp = services.BuildServiceProvider();
+
+        var ex = Assert.Throws<OptionsValidationException>(() => sp.GetRequiredService<IOptions<ChatClientProviderOptions>>().Value);
+        Assert.Contains("Transcripts", ex.Message);
+    }
+
+    [Fact]
+    public void PromptBuilder_TagsEachRequestWithItsKind()
+    {
+        AiTextField[] fields = [new("Heading", AiTextFieldKind.ShortText, null, SourceText: "Hello", MaxWords: 1)];
+
+        Assert.Equal(AiRequestKind.Translate, AiPromptBuilder.BuildTranslationRequest("Hero", "en", "sv", fields, new AiWritingBrief()).Kind);
+        Assert.Equal(AiRequestKind.Shorten, AiPromptBuilder.BuildShortenRequest("Hero", "en", fields).Kind);
     }
 }

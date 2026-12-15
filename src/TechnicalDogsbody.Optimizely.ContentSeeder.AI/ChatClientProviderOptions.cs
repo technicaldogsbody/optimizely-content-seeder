@@ -43,4 +43,10 @@ public sealed class ChatClientProviderOptions
     /// Ignored when <see cref="UseJsonSchema"/> is false, and by services without a strict mode.
     /// </summary>
     public bool StrictJsonSchema { get; set; } = true;
+
+    /// <summary>
+    /// Writes each chat with the AI service to date-stamped transcript files. Off by default;
+    /// set <see cref="ChatTranscriptOptions.Enabled"/> to turn it on.
+    /// </summary>
+    public ChatTranscriptOptions Transcripts { get; set; } = new();
 }

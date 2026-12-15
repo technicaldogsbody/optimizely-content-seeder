@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,6 +30,10 @@ public sealed class ChatClientContentGenerationProvider(
     public const string ClientKey = "TechnicalDogsbody.Optimizely.ContentSeeder.AI";
 
     private string? _providerName;
+
+    private readonly ChatTranscriptWriter? _transcript = options.Value.Transcripts is { Enabled: true } transcripts
+        ? new ChatTranscriptWriter(transcripts, logger)
+        : null;
 
     /// <inheritdoc/>
     protected override string ProviderName => _providerName ??= ResolveProviderName();
@@ -80,26 +85,67 @@ public sealed class ChatClientContentGenerationProvider(
             new(ChatRole.User, request.UserPrompt),
         ];
 
-        ChatResponse response = await client.GetResponseAsync(messages, chatOptions, ct).ConfigureAwait(false);
+        var timestamp = DateTimeOffset.Now;
+        long started = Stopwatch.GetTimestamp();
+        ChatResponse? response = null;
+        Exception? error = null;
+        string outcome = "Failed";
 
-        // OpenAI reports a refusal as error content on an otherwise normal reply.
-        bool refused = response.Messages.SelectMany(m => m.Contents).OfType<ErrorContent>()
-            .Any(c => string.Equals(c.ErrorCode, "Refusal", StringComparison.OrdinalIgnoreCase));
-
-        if (refused || response.FinishReason == ChatFinishReason.ContentFilter)
+        try
         {
-            logger.LogWarning("{Provider} declined to write {ContentType} (content filter).", ProviderName, request.ContentTypeName);
-            return null;
-        }
+            response = await client.GetResponseAsync(messages, chatOptions, ct).ConfigureAwait(false);
 
-        if (response.FinishReason == ChatFinishReason.Length)
+            // OpenAI reports a refusal as error content on an otherwise normal reply.
+            bool refused = response.Messages.SelectMany(m => m.Contents).OfType<ErrorContent>()
+                .Any(c => string.Equals(c.ErrorCode, "Refusal", StringComparison.OrdinalIgnoreCase));
+
+            if (refused || response.FinishReason == ChatFinishReason.ContentFilter)
+            {
+                outcome = "Declined";
+                logger.LogWarning("{Provider} declined to write {ContentType} (content filter).", ProviderName, request.ContentTypeName);
+                return null;
+            }
+
+            if (response.FinishReason == ChatFinishReason.Length)
+            {
+                outcome = "TokenLimit";
+                logger.LogWarning("{Provider} hit the {MaxTokens}-token limit writing {ContentType}; raise ChatClientProviderOptions.MaxOutputTokens.",
+                    ProviderName, opts.MaxOutputTokens, request.ContentTypeName);
+                return null;
+            }
+
+            outcome = "Completed";
+            return ExtractJsonObject(response.Text);
+        }
+        catch (Exception ex)
         {
-            logger.LogWarning("{Provider} hit the {MaxTokens}-token limit writing {ContentType}; raise ChatClientProviderOptions.MaxOutputTokens.",
-                ProviderName, opts.MaxOutputTokens, request.ContentTypeName);
-            return null;
+            error = ex;
+            outcome = ex is OperationCanceledException ? "Cancelled" : "Failed";
+            throw;
         }
-
-        return ExtractJsonObject(response.Text);
+        finally
+        {
+            if (_transcript is not null)
+            {
+                await _transcript.WriteAsync(new ChatTranscriptEntry(
+                    timestamp,
+                    request.Kind,
+                    ProviderName,
+                    response?.ModelId ?? opts.Model,
+                    request.ContentTypeName,
+                    request.Language,
+                    outcome,
+                    Stopwatch.GetElapsedTime(started).TotalSeconds,
+                    response?.FinishReason?.Value,
+                    response?.Usage?.InputTokenCount,
+                    response?.Usage?.OutputTokenCount,
+                    request.SystemPrompt,
+                    request.UserPrompt,
+                    request.JsonSchema,
+                    response?.Text,
+                    error is null ? null : $"{error.GetType().Name}: {error.Message}")).ConfigureAwait(false);
+            }
+        }
     }
 
     // Some models wrap JSON in a code fence or add a sentence around it, especially without schema

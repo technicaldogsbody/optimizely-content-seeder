@@ -476,6 +476,14 @@ The tags allowed are `strong`, `b`, `em`, `i`, `u`, `s`, `sub`, `sup`, `code`, `
 .ForContentType<ArticlePage>(t => t.KitchenSink(x => x.Body))
 ```
 
+If a rich text field rejects some tags (for example, "The Content field must not contain an H1 heading"), leave them out with `Without`:
+
+```csharp
+.ForContentType<ArticlePage>(t => t.RichText(x => x.Body, o => o.KitchenSink().Without("h1", "table", "img")))
+```
+
+Allowed names: `h1` to `h6`, `strong`, `em`, `u`, `s`, `sub`, `sup`, `code`, `a`, `br`, `pre`, `blockquote`, `ul`, `ol`, `hr`, `table`, `img`. The AI provider never writes `h1`; it keeps only `p`, `br`, `strong`, `b`, `em`, `i`, `u`, `ul`, `ol`, `li`, `h2`, `h3`, `h4`, `blockquote` and `a`.
+
 `RichText` and `KitchenSink` apply to Bogus only. The AI provider writes its own formatting, and it leaves a `KitchenSink` property alone. The property must be an `XhtmlString`; a `string` property throws when the rule is added.
 
 ### Named sets
@@ -696,11 +704,60 @@ configuration, selected by `ContentSeeder:AiProvider`.
 | `UseJsonSchema` | No | `true` | Constrain replies to the item's JSON schema. Set `false` for services that only support plain JSON mode. |
 | `StrictJsonSchema` | No | `true` | Ask OpenAI-style services to enforce the schema strictly. Ignored by services without a strict mode. |
 
+| `Transcripts` | No | off | Writes each chat to date-stamped transcript files. See [Chat transcripts](#chat-transcripts). |
+
 Claude receives the schema through its native structured-output support, and OpenAI through `json_schema` with
 `strict: true`; both are covered by tests that run the provider through the real SDK adapters.
 
 Small local models are fast and free but follow the brief loosely (length limits especially); larger models
 follow it more closely. The first request is slow while Ollama loads the model.
+
+### Chat transcripts
+
+To review what was sent to the model and what it sent back, or to share the chats with a support team, turn on
+transcripts. They are off by default.
+
+```csharp
+services.UseAiForContentSeeder(clientFactory, o =>
+{
+    o.Model = "claude-opus-5-5";
+    o.Transcripts.Enabled = true;
+});
+```
+
+Or in configuration, beside the provider's other settings (the CMS 13 demo instead binds a shared
+`ContentSeeder:AiTranscripts` section, so they stay on whichever provider is chosen):
+
+```json
+"Anthropic": {
+  "Model": "claude-opus-5-5",
+  "Transcripts": { "Enabled": true, "Directory": "App_Data/ContentSeeder/Transcripts", "Format": "Both" }
+}
+```
+
+| Setting | Default | Notes |
+|---|---|---|
+| `Enabled` | `false` | The feature flag. |
+| `Directory` | `App_Data/ContentSeeder/Transcripts` | Created if missing. A relative path is resolved against the app's current directory (the content root in ASP.NET Core). |
+| `Format` | `Both` | `Json`, `Text` or `Both`. |
+
+One pair of files is written per day, and each chat is appended to it as it finishes:
+
+- `content-seeder-chats-yyyy-MM-dd.jsonl`: JSON Lines, one object per chat, for tools and scripts.
+- `content-seeder-chats-yyyy-MM-dd.txt`: the same chats laid out for a person to read.
+
+Each chat records the time, its kind (`Write`, `Translate` or `Shorten`), provider, model, content type,
+language, outcome (`Completed`, `Declined`, `TokenLimit`, `Failed` or `Cancelled`), duration, token usage where
+the service reports it, the system and user prompts, the reply, and any error. The JSON also holds the schema the
+reply was constrained to.
+
+The transcripts explain themselves, so they can be handed to someone who has never seen the seeder. Each day's
+`.txt` file starts with an explainer: how a chat is laid out, what each kind of chat is for, what goes into its
+system and user prompts, how nested field names are formed and what each outcome means. The folder also gets a
+`README.txt` with the same explainer, plus a description of every property in the `.jsonl` file.
+
+Transcripts contain your writing brief and the generated text. They never contain API keys. A failure to write a
+transcript is logged as a warning and never fails the seed.
 
 ### Cost
 

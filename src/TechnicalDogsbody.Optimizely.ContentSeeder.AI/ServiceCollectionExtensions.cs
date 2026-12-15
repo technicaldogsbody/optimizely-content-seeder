@@ -38,6 +38,8 @@ public static class ServiceCollectionExtensions
             .Validate(o => !string.IsNullOrWhiteSpace(o.Model),
                 "ContentSeeder chat client provider: Model is required (set ContentSeeder:ChatClient:Model, e.g. llama3.2:3b on Ollama).")
             .Validate(o => o.MaxOutputTokens > 0, "ContentSeeder chat client provider: MaxOutputTokens must be greater than zero.")
+            .Validate(o => o.Transcripts is not { Enabled: true } t || (!string.IsNullOrWhiteSpace(t.Directory) && t.Format != 0),
+                "ContentSeeder chat client provider: Transcripts needs a Directory and a Format (Json, Text or Both) when Enabled is true.")
             .ValidateOnStart();
 
         services.TryAddKeyedSingleton<IChatClient>(ChatClientContentGenerationProvider.ClientKey, (sp, _) => clientFactory(sp));

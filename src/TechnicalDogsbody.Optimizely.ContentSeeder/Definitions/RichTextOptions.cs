@@ -85,4 +85,36 @@ public sealed class RichTextOptions
         IsKitchenSink = true;
         return this;
     }
+
+    // Every tag the kitchen-sink block can write, so Without can reject a typo.
+    private static readonly string[] KitchenSinkTags =
+    [
+        "h1", "h2", "h3", "h4", "h5", "h6", "strong", "em", "u", "s", "sub", "sup", "code", "a", "br",
+        "pre", "blockquote", "ul", "ol", "hr", "table", "img",
+    ];
+
+    private readonly HashSet<string> _excluded = new(StringComparer.Ordinal);
+
+    /// <summary>True when the kitchen-sink block may write <paramref name="tag"/>.</summary>
+    internal bool Allows(string tag) => !_excluded.Contains(tag);
+
+    /// <summary>
+    /// Leaves tags out of the kitchen-sink block, for a rich text field whose editor or validation rejects them. For
+    /// example a field that must not contain an H1 uses <c>o.KitchenSink().Without("h1")</c>. Allowed: h1 to h6, strong, em,
+    /// u, s, sub, sup, code, a, br, pre, blockquote, ul, ol, hr, table and img. Calls add to the list.
+    /// </summary>
+    /// <exception cref="ArgumentException">A tag is not one the kitchen-sink block writes.</exception>
+    public RichTextOptions Without(params string[] tags)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        foreach (string tag in tags)
+        {
+            string name = tag?.Trim().ToLowerInvariant() ?? string.Empty;
+            if (!KitchenSinkTags.Contains(name, StringComparer.Ordinal))
+                throw new ArgumentException(
+                    $"'{tag}' is not a tag the kitchen sink writes. Use one of: {string.Join(", ", KitchenSinkTags)}.", nameof(tags));
+            _excluded.Add(name);
+        }
+        return this;
+    }
 }

@@ -631,3 +631,6 @@ demo/**/App_Data/blobs
 
 # Deployed by the build (module.config and the admin UI copied into each demo). Build output, not source.
 demo/**/modules/_protected/
+
+# AI chat transcripts (ChatClientProviderOptions.Transcripts)
+demo/**/App_Data/ContentSeeder/Transcripts
