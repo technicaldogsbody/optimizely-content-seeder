@@ -482,6 +482,8 @@ If a rich text field rejects some tags (for example, "The Content field must not
 .ForContentType<ArticlePage>(t => t.RichText(x => x.Body, o => o.KitchenSink().Without("h1", "table", "img")))
 ```
 
+The kitchen-sink image is an inline `data:` URI by default. A site that rejects `data:` as unsafe markup ("unsupported or unsafe rich text markup") needs `.ImageUrl("/globalassets/placeholder.png")` instead, or `.Without("img")`.
+
 Allowed names: `h1` to `h6`, `strong`, `em`, `u`, `s`, `sub`, `sup`, `code`, `a`, `br`, `pre`, `blockquote`, `ul`, `ol`, `hr`, `table`, `img`. The AI provider never writes `h1`; it keeps only `p`, `br`, `strong`, `b`, `em`, `i`, `u`, `ul`, `ol`, `li`, `h2`, `h3`, `h4`, `blockquote` and `a`.
 
 `RichText` and `KitchenSink` apply to Bogus only. The AI provider writes its own formatting, and it leaves a `KitchenSink` property alone. The property must be an `XhtmlString`; a `string` property throws when the rule is added.

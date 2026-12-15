@@ -74,7 +74,7 @@ internal static class RichTextGenerator
             html.Append($"<table><thead><tr><th>{Word()}</th><th>{Word()}</th></tr></thead>"
                 + $"<tbody><tr><td>{Sentence()}</td><td>{Sentence()}</td></tr></tbody></table>");
         if (options.Allows("img"))
-            html.Append($"<p><img src=\"{PlaceholderImage}\" alt=\"{Word()}\" /></p>");
+            html.Append($"<p><img src=\"{options.ImageSource ?? PlaceholderImage}\" alt=\"{Word()}\" /></p>");
         return html.ToString();
     }
 }

@@ -95,6 +95,22 @@ public sealed class RichTextOptions
 
     private readonly HashSet<string> _excluded = new(StringComparer.Ordinal);
 
+    /// <summary>The <c>src</c> of the kitchen-sink image, or null for the built-in inline placeholder.</summary>
+    internal string? ImageSource { get; private set; }
+
+    /// <summary>
+    /// The <c>src</c> of the image in the kitchen-sink block. By default it is an inline <c>data:</c> image, so no network
+    /// access is needed, but a site that rejects <c>data:</c> URIs as unsafe markup should set a normal URL here, such as
+    /// <c>"/globalassets/placeholder.png"</c>, or leave the image out with <c>Without("img")</c>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The URL is blank.</exception>
+    public RichTextOptions ImageUrl(string url)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(url);
+        ImageSource = url.Trim();
+        return this;
+    }
+
     /// <summary>True when the kitchen-sink block may write <paramref name="tag"/>.</summary>
     internal bool Allows(string tag) => !_excluded.Contains(tag);
 
