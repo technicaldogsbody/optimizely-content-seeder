@@ -43,8 +43,11 @@
     <!-- SixLabors.ImageSharp <= 4.1.1 has known advisories (GHSA-gwg2-r3hj-4w44, GHSA-j3p4-wp97-rph4, GHSA-j9gm-c75j-xc9q, GHSA-jjfr-hcj7-qf5w, GHSA-wmxv-xphr-5c9g) — override to patched 4.x release. Transitive only; not referenced directly. -->
     <PackageVersion Include="SixLabors.ImageSharp" Version="4.1.3" />
     <!-- System.Security.Cryptography.Pkcs/Xml < 10.0.13 have known advisories (GHSA-2fmv-rv2c-59x7, GHSA-846f-f764-76mx, GHSA-7hqp-7c5m-4vq6, GHSA-c399-9853-6jmj, GHSA-r955-8q5j-3h83) — override to patched release -->
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
-    <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.13" />
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+    <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.16" />
+    <!-- Microsoft.Bcl.Cryptography and System.Text.Json 10.0.13 have known advisories (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89) — override to patched release. Transitive only. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup Label="Aspire + ServiceDefaults (demo only)">
     <PackageVersion Include="Aspire.Hosting.AppHost" Version="13.6.1" />

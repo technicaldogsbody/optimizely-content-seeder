@@ -23,6 +23,8 @@
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
     <!-- TechnicalDogsbody.MicroMediator 1.5.0 depends on Pkcs 10.0.0, which has advisories. Build against the patched release; not shipped as a dependency. -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" PrivateAssets="all" />
+    <!-- System.Text.Json 10.0.13 (via Microsoft.Extensions.AI and the OpenAI SDK) has advisories GHSA-jhxf-6qff-p2jg and GHSA-mr7c-36pq-2g89. Referenced directly so the patched release is used. -->
+    <PackageReference Include="System.Text.Json" />
     <!-- Transitive version override -->
     <PackageReference Include="MinVer">
       <PrivateAssets>all</PrivateAssets>
