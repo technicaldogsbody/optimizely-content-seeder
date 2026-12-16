@@ -65,12 +65,13 @@ public class SeedOrchestratorBlockContentAreaTests
 
     private delegate bool TryGetBlock(ContentReference link, CultureInfo culture, out BlockData block);
 
-    private sealed record Harness(SeedOrchestrator Sut, Dictionary<int, IContent> Saved, List<IContent> Saves);
+    private sealed record Harness(SeedOrchestrator Sut, Dictionary<int, IContent> Saved, List<IContent> Saves, List<(IContent Content, SaveAction Action)> Actions);
 
     private static Harness Build(SeedTree tree)
     {
         var saved = new Dictionary<int, IContent>();
         var saves = new List<IContent>();
+        var actions = new List<(IContent, SaveAction)>();
         int nextId = 200;
 
         var repo = new Mock<IContentRepository>();
@@ -78,8 +79,9 @@ public class SeedOrchestratorBlockContentAreaTests
         repo.Setup(r => r.GetDefault<StubCard>(It.IsAny<ContentReference>())).Returns(() => new StubCard());
         repo.Setup(r => r.GetDefault<StubPage>(It.IsAny<ContentReference>(), It.IsAny<CultureInfo>())).Returns(() => new StubPage());
         repo.Setup(r => r.Save(It.IsAny<IContent>(), It.IsAny<SaveAction>(), It.IsAny<AccessLevel>()))
-            .Returns((IContent content, SaveAction _, AccessLevel _) =>
+            .Returns((IContent content, SaveAction action, AccessLevel _) =>
             {
+                actions.Add((content, action));
                 if (ContentReference.IsNullOrEmpty(content.ContentLink))
                     content.ContentLink = new ContentReference(nextId++);
                 saved[content.ContentLink.ID] = content;
@@ -127,7 +129,7 @@ public class SeedOrchestratorBlockContentAreaTests
             [new LambdaSeedDefinition("def", () => tree)],
             NullLogger<SeedOrchestrator>.Instance, new SeedDefinitionAccessor(), new NullVideoProvider(NullLogger<SeedOrchestrator>.Instance));
 
-        return new Harness(sut, saved, saves);
+        return new Harness(sut, saved, saves, actions);
     }
 
     private static ContentAreaAssignment Cards(params string[] ids) => new(nameof(StubCarousel.Cards), ids);
@@ -318,7 +320,31 @@ public class SeedOrchestratorBlockContentAreaTests
 
         var carousel = harness.Saved.Values.OfType<StubCarousel>().Single();
         Assert.Equal(42, Assert.Single(carousel.Cards!.Items).ContentLink.ID);
-        Assert.Equal(2, harness.Saves.OfType<StubBlock>().Count()); // the two blocks, with no second save of the carousel
+        // The two blocks, then the carousel again: it was held back as a draft, so it is published as it is.
+        Assert.Equal(3, harness.Saves.OfType<StubBlock>().Count());
+        Assert.Equal(SaveAction.Publish, harness.Actions.Last().Action);
+    }
+
+    [Fact]
+    public async Task ABlockWithDeferredLinks_IsSavedAsADraftFirst_ThenPublishedOnceTheyAreSet()
+    {
+        var tree = new SeedTree(blocks:
+        [
+            new BlockDefinition("carousel", typeof(StubCarousel), contentAreaAssignments: [Cards("card")]),
+            new BlockDefinition("card", typeof(StubCard)),
+        ]);
+        var harness = Build(tree);
+
+        await harness.Sut.SeedAsync();
+
+        var carouselSaves = harness.Actions.Where(a => a.Content is StubCarousel).ToList();
+        Assert.Equal(2, carouselSaves.Count);
+        Assert.Equal(SaveAction.Save, carouselSaves[0].Action);
+        Assert.Empty(((StubCarousel)carouselSaves[0].Content).Cards?.Items ?? []);
+        Assert.Equal(SaveAction.Publish, carouselSaves[1].Action);
+        Assert.Single(((StubCarousel)carouselSaves[1].Content).Cards!.Items);
+        // A block with nothing deferred is still published straight away.
+        Assert.Equal(SaveAction.Publish, harness.Actions.Single(a => a.Content is StubCard).Action);
     }
 
     [Fact]

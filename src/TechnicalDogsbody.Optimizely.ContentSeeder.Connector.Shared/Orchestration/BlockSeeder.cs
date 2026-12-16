@@ -36,6 +36,10 @@ internal sealed class BlockSeeder(
     ContentSeederOptions options,
     ILogger logger)
 {
+    // Blocks saved as a draft because a content area or reference is filled in later (see ApplyContentAreas), by id. The
+    // saved instance is kept, since a draft cannot be loaded back by the content loader before it is published.
+    private readonly Dictionary<string, BlockData> _awaitingLinks = new(StringComparer.Ordinal);
+
     /// <summary>
     /// Creates one language version of a shared block, translated from the master or generated for the language, then tracks it as complete.
     /// </summary>
@@ -129,7 +133,12 @@ internal sealed class BlockSeeder(
             ct.ThrowIfCancellationRequested();
 
             var blockRef = blockRefs[blockDef.Id];
-            if (!contentRepository.TryGet<BlockData>(blockRef, Cultures.Resolve(masterLanguage, logger), out var block))
+            bool wasDraft = _awaitingLinks.Remove(blockDef.Id, out var draft);
+            var block = draft;
+            if (block is null && contentRepository.TryGet<BlockData>(blockRef, Cultures.Resolve(masterLanguage, logger), out var loaded))
+                block = loaded;
+
+            if (block is null)
             {
                 logger.LogWarning(
                     "ContentSeeder: Block {BlockId} could not be loaded, so its content areas were not set.", blockDef.Id);
@@ -197,6 +206,11 @@ internal sealed class BlockSeeder(
                         "It must be a ContentReference or an IList<ContentReference>.");
                 }
             }
+
+            // Nothing to set, but the block was held back as a draft: publish it as it is.
+            if (writable is null && wasDraft)
+                writable = block.CreateWritableClone() as BlockData
+                    ?? throw new InvalidOperationException($"Failed to get writable clone of block {blockRef}.");
 
             if (writable is null)
                 continue;
@@ -284,8 +298,16 @@ internal sealed class BlockSeeder(
             blockFolder,
             contentType.Name);
 
+        // A block whose content areas or references are filled in later is saved as a draft now, so it is not published
+        // while they are still empty (its own rules, such as a minimum number of items, may not hold yet). It is published
+        // once they are set.
+        bool linksLater = blockDef.ContentAreaAssignments.Count > 0 || blockDef.References.Count > 0;
         var savedRef = contentRepository.Save(
-            blockContent, saves.ActionFor(blockContent, GetContentProperties(blockDef.Type), $"Block {blockDef.Id}"), AccessLevel.NoAccess);
+            blockContent,
+            linksLater ? SaveAction.Save : saves.ActionFor(blockContent, GetContentProperties(blockDef.Type), $"Block {blockDef.Id}"),
+            AccessLevel.NoAccess);
+        if (linksLater)
+            _awaitingLinks[blockDef.Id] = block;
 
         trackRecord.ContentId = savedRef.ID;
         await seedTracker.MarkCompleteAsync(trackRecord.Id, savedRef.ID, ct).ConfigureAwait(false);

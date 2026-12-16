@@ -151,7 +151,7 @@ new BlockDefinition(
     contentAreaAssignments: [new ContentAreaAssignment(nameof(CardCarouselBlock.Cards), ["card-a", "card-b"])])
 ```
 
-The IDs can be other blocks in `SeedTree.Blocks` (not the block itself) or the `key` of a page in the tree. The block can be declared before or after what it holds. The area is filled on the master language version once every block and page exists, and only if it is still empty.
+The IDs can be other blocks in `SeedTree.Blocks` (not the block itself) or the `key` of a page in the tree. The block can be declared before or after what it holds. The area is filled on the master language version once every block and page exists, and only if it is still empty. Such a block is saved as a draft first, so its own rules (for example a minimum number of items) are not checked against an empty area, and is published once its areas and references are set.
 
 A block can also point its content reference properties at other seeded content with `references`, the same way a page does. A property of type `IList<ContentReference>`, such as a list of categories, takes every reference made to it, in order:
 
