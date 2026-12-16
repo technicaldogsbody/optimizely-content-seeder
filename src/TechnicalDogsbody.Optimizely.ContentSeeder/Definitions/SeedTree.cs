@@ -42,6 +42,24 @@ public class SeedTree
                     $"Duplicate BlockDefinition.Id '{block.Id}' found in SeedTree.Blocks. Each block ID must be unique.");
         }
 
+        // A block's own content areas can only hold shared blocks: pages are created after every block.
+        foreach (var block in Blocks)
+        {
+            foreach (var assignment in block.ContentAreaAssignments)
+            {
+                foreach (string id in assignment.BlockIds)
+                {
+                    if (id == block.Id)
+                        throw new InvalidOperationException(
+                            $"ContentAreaAssignment on block '{block.Id}.{assignment.PropertyName}' contains the block itself.");
+                    if (!seen.Contains(id))
+                        throw new InvalidOperationException(
+                            $"ContentAreaAssignment on block '{block.Id}.{assignment.PropertyName}' references unknown BlockId '{id}'. " +
+                            "A block's content area can only hold blocks declared in SeedTree.Blocks.");
+                }
+            }
+        }
+
         // Page keys share one namespace with block ids, so an id in an assignment always means exactly one item.
         var pageKeys = new HashSet<string>(StringComparer.Ordinal);
         CollectKeys(Nodes, seen, pageKeys);

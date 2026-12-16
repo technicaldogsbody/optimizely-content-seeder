@@ -13,6 +13,14 @@
     <ContentSeederPackageVersion Condition="'$(ContentSeederPackageVersion)' == ''">0.1.0-rc.2</ContentSeederPackageVersion>
   </PropertyGroup>
 
+  <!--
+    Demos only: a NuGet vulnerability advisory on a demo's own dependencies (Aspire, Identity) stays a warning rather than
+    failing restore. The library projects keep the strict setting.
+  -->
+  <PropertyGroup>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+  </PropertyGroup>
+
   <!-- Record the build-time choice in the demo's assembly, so the running app can report which one it was built with. -->
   <ItemGroup>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">

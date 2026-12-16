@@ -271,6 +271,9 @@ internal sealed class SeedOrchestrator(
             }
         }
 
+        // Blocks that hold other blocks in a content area: set now that every block exists.
+        Blocks.ApplyContentAreas(tree.Blocks, blockRefs, masterLanguage, ct);
+
         // 2. Seed structural sections: a blueprint each, created once. Shared sections were seeded as blocks above.
         var sectionSet = await sections.SeedBlueprintsAsync(
             tree, definition.Id, masterLanguage, seedRunId, existingRecords, ct).ConfigureAwait(false);

@@ -30,6 +30,11 @@ public static partial class SeedTreeFingerprint
         foreach (var block in tree.Blocks)
             sb.Append("B|").Append(block.Id).Append('|').Append(TypeName(block.Type)).Append('|').Append(Images(block.ImageSizes, block.ImageProviders)).Append(Videos(block.Videos)).Append(Instance(block.Instance)).Append('\n');
 
+        // Written only for a block that has assignments, so a definition without them keeps the fingerprint it always had.
+        foreach (var block in tree.Blocks)
+            foreach (var assignment in block.ContentAreaAssignments)
+                sb.Append(" BA|").Append(block.Id).Append('|').Append(assignment.PropertyName).Append('|').AppendJoin(',', assignment.BlockIds).Append('\n');
+
         AppendSections(sb, tree);
 
         foreach (var node in tree.Nodes)

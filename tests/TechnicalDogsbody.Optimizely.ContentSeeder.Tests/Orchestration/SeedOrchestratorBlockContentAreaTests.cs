@@ -1,0 +1,216 @@
+using TechnicalDogsbody.Optimizely.ContentSeeder.Providers.Media;
+using System.Globalization;
+using System.Reflection;
+using EPiServer;
+using EPiServer.Core;
+using EPiServer.DataAbstraction;
+using EPiServer.DataAccess;
+using EPiServer.Security;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using TechnicalDogsbody.Optimizely.ContentSeeder.Abstractions;
+using TechnicalDogsbody.Optimizely.ContentSeeder.Definitions;
+using TechnicalDogsbody.Optimizely.ContentSeeder.Infrastructure;
+using TechnicalDogsbody.Optimizely.ContentSeeder.Options;
+using TechnicalDogsbody.Optimizely.ContentSeeder.Orchestration;
+using Xunit;
+using OptionsFactory = Microsoft.Extensions.Options.Options;
+
+namespace TechnicalDogsbody.Optimizely.ContentSeeder.Tests.Orchestration;
+
+/// <summary>
+/// A shared block whose own content area is filled with other shared blocks, such as a carousel holding cards.
+/// </summary>
+public class SeedOrchestratorBlockContentAreaTests
+{
+    // Blocks are saved through IContentRepository.Save(IContent), so the stubs have to be IContent as well.
+    private class StubBlock : BlockData, IContent
+    {
+        public string Name { get; set; } = string.Empty;
+        public ContentReference ContentLink { get; set; } = ContentReference.EmptyReference;
+        public ContentReference ParentLink { get; set; } = ContentReference.EmptyReference;
+        public Guid ContentGuid { get; set; } = Guid.NewGuid();
+        public new int ContentTypeID { get; set; }
+        public bool IsDeleted { get; set; }
+    }
+
+    private sealed class StubCarousel : StubBlock
+    {
+        public ContentArea? Cards { get; set; }
+    }
+
+    private sealed class StubCard : StubBlock { }
+
+    private sealed class LambdaSeedDefinition(string id, Func<SeedTree> build) : ISeedDefinition
+    {
+        public string Id => id;
+        public SeedTree Build() => build();
+    }
+
+    private delegate bool TryGetBlock(ContentReference link, CultureInfo culture, out BlockData block);
+
+    private sealed record Harness(SeedOrchestrator Sut, Dictionary<int, IContent> Saved, List<IContent> Saves);
+
+    private static Harness Build(SeedTree tree)
+    {
+        var saved = new Dictionary<int, IContent>();
+        var saves = new List<IContent>();
+        int nextId = 200;
+
+        var repo = new Mock<IContentRepository>();
+        repo.Setup(r => r.GetDefault<StubCarousel>(It.IsAny<ContentReference>())).Returns(() => new StubCarousel());
+        repo.Setup(r => r.GetDefault<StubCard>(It.IsAny<ContentReference>())).Returns(() => new StubCard());
+        repo.Setup(r => r.Save(It.IsAny<IContent>(), It.IsAny<SaveAction>(), It.IsAny<AccessLevel>()))
+            .Returns((IContent content, SaveAction _, AccessLevel _) =>
+            {
+                if (ContentReference.IsNullOrEmpty(content.ContentLink))
+                    content.ContentLink = new ContentReference(nextId++);
+                saved[content.ContentLink.ID] = content;
+                saves.Add(content);
+                return content.ContentLink;
+            });
+        repo.Setup(r => r.TryGet(It.IsAny<ContentReference>(), It.IsAny<CultureInfo>(), out It.Ref<BlockData>.IsAny))
+            .Returns(new TryGetBlock((ContentReference link, CultureInfo _, out BlockData block) =>
+            {
+                block = saved.TryGetValue(link.ID, out var content) ? (BlockData)content : null!;
+                return block is not null;
+            }));
+        // The folder the shared blocks are placed in.
+        repo.Setup(r => r.GetDefault<ContentFolder>(It.IsAny<ContentReference>())).Returns(() => new ContentFolder());
+
+        var loader = new Mock<IContentLoader>();
+        loader.Setup(l => l.GetChildren<ContentFolder>(It.IsAny<ContentReference>())).Returns([]);
+
+        var tracker = new Mock<ISeedTracker>();
+        tracker.Setup(t => t.InsertAsync(It.IsAny<ContentSeederRecord>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        tracker.Setup(t => t.MarkCompleteAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        tracker.Setup(t => t.GetByDefinitionAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        tracker.Setup(t => t.SetDefinitionFingerprintAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+
+        var types = new Mock<IContentTypeRepository>();
+        types.Setup(r => r.Load(It.IsAny<Type>())).Returns(new ContentType { ID = 1 });
+
+        var provider = new Mock<IContentGenerationProvider>();
+        provider.Setup(p => p.PopulateAsync(
+                It.IsAny<object>(), It.IsAny<IEnumerable<PropertyInfo>>(), It.IsAny<string>(), It.IsAny<Type?>(),
+                It.IsAny<IReadOnlyDictionary<string, (int Width, int Height)>?>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var sut = new SeedOrchestrator(
+            repo.Object, loader.Object, types.Object, tracker.Object, provider.Object,
+            Mock.Of<IImageContentFactory>(f => f.DeleteSeededImagesAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()) == Task.CompletedTask),
+            new NoSectionSeeder(),
+            OptionsFactory.Create(new ContentSeederOptions { MasterLanguage = "en" }),
+            [new LambdaSeedDefinition("def", () => tree)],
+            NullLogger<SeedOrchestrator>.Instance, new SeedDefinitionAccessor(), new NullVideoProvider(NullLogger<SeedOrchestrator>.Instance));
+
+        return new Harness(sut, saved, saves);
+    }
+
+    private static ContentAreaAssignment Cards(params string[] ids) => new(nameof(StubCarousel.Cards), ids);
+
+    // ── validation ───────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Validate_ABlockAreaNamingAnUnknownBlock_Throws()
+    {
+        var tree = new SeedTree(blocks: [new BlockDefinition("carousel", typeof(StubCarousel), contentAreaAssignments: [Cards("missing")])]);
+
+        var ex = Assert.Throws<InvalidOperationException>(tree.Validate);
+
+        Assert.Contains("missing", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_ABlockAreaHoldingItself_Throws()
+    {
+        var tree = new SeedTree(blocks: [new BlockDefinition("carousel", typeof(StubCarousel), contentAreaAssignments: [Cards("carousel")])]);
+
+        Assert.Throws<InvalidOperationException>(tree.Validate);
+    }
+
+    [Fact]
+    public void Validate_ABlockAreaNamingAPageKey_Throws()
+    {
+        var tree = new SeedTree(
+            blocks: [new BlockDefinition("carousel", typeof(StubCarousel), contentAreaAssignments: [Cards("home")])],
+            nodes: [new SeedNode(typeof(StubCard), key: "home")]);
+
+        Assert.Throws<InvalidOperationException>(tree.Validate);
+    }
+
+    // ── fingerprint ──────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Fingerprint_ChangesWhenABlockAreaChanges_AndIsUnchangedWithout()
+    {
+        SeedTree Tree(params string[] ids) => new(blocks:
+        [
+            new BlockDefinition("card", typeof(StubCard)),
+            new BlockDefinition("carousel", typeof(StubCarousel), contentAreaAssignments: ids.Length == 0 ? null : [Cards(ids)]),
+        ]);
+
+        string none = SeedTreeFingerprint.Compute(Tree(), "en", ["en"]);
+        string with = SeedTreeFingerprint.Compute(Tree("card"), "en", ["en"]);
+
+        Assert.NotEqual(none, with);
+        Assert.Equal(with, SeedTreeFingerprint.Compute(Tree("card"), "en", ["en"]));
+    }
+
+    // ── seeding ──────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task ABlockAreaIsFilledWithBlocksInOrder_IncludingOneDeclaredAfterIt()
+    {
+        var tree = new SeedTree(blocks:
+        [
+            new BlockDefinition("carousel", typeof(StubCarousel), contentAreaAssignments: [Cards("card-b", "card-a")]),
+            new BlockDefinition("card-a", typeof(StubCard)),
+            new BlockDefinition("card-b", typeof(StubCard)),
+        ]);
+        var harness = Build(tree);
+
+        await harness.Sut.SeedAsync();
+
+        var carousel = harness.Saved.Values.OfType<StubCarousel>().Last();
+        var cards = harness.Saved.Values.OfType<StubCard>().OrderBy(c => c.ContentLink.ID).ToList();
+        Assert.Equal(2, cards.Count);
+        Assert.Equal(
+            [cards[1].ContentLink.ID, cards[0].ContentLink.ID], // card-b was created after card-a, so has the higher id
+            carousel.Cards!.Items.Select(i => i.ContentLink.ID));
+    }
+
+    [Fact]
+    public async Task ABlockAreaAlreadyFilled_IsKept()
+    {
+        var tree = new SeedTree(blocks:
+        [
+            new BlockDefinition("carousel", typeof(StubCarousel),
+                configure: (block, _) =>
+                {
+                    var area = new ContentArea();
+                    area.Items.Add(new ContentAreaItem { ContentLink = new ContentReference(42) });
+                    ((StubCarousel)block).Cards = area;
+                },
+                contentAreaAssignments: [Cards("card")]),
+            new BlockDefinition("card", typeof(StubCard)),
+        ]);
+        var harness = Build(tree);
+
+        await harness.Sut.SeedAsync();
+
+        var carousel = harness.Saved.Values.OfType<StubCarousel>().Single();
+        Assert.Equal(42, Assert.Single(carousel.Cards!.Items).ContentLink.ID);
+        Assert.Equal(2, harness.Saves.OfType<StubBlock>().Count()); // the two blocks, with no second save of the carousel
+    }
+
+    [Fact]
+    public async Task ABlockWithNoAreaAssignments_IsSavedOnce()
+    {
+        var harness = Build(new SeedTree(blocks: [new BlockDefinition("card", typeof(StubCard))]));
+
+        await harness.Sut.SeedAsync();
+
+        Assert.Single(harness.Saves.OfType<StubBlock>());
+    }
+}

@@ -140,6 +140,19 @@ new BlockDefinition(
     })
 ```
 
+A block can hold other shared blocks in its own `ContentArea` property, such as a carousel of cards, with `contentAreaAssignments`:
+
+```csharp
+new BlockDefinition("card-a", typeof(CardBlock)),
+new BlockDefinition("card-b", typeof(CardBlock)),
+new BlockDefinition(
+    id:   "carousel",
+    type: typeof(CardCarouselBlock),
+    contentAreaAssignments: [new ContentAreaAssignment(nameof(CardCarouselBlock.Cards), ["card-a", "card-b"])])
+```
+
+The IDs must be other blocks in `SeedTree.Blocks` (not the block itself, and not a page key: pages are created after every block). The block can be declared before or after the blocks it holds. The area is filled on the master language version once every block exists, and only if it is still empty.
+
 ### SeedNode
 
 Declares a page type and its children. `count` controls how many independent instances are created.

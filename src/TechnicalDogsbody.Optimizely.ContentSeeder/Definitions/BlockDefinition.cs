@@ -46,6 +46,12 @@ public sealed class BlockDefinition
     public string? Instance { get; }
 
     /// <summary>
+    /// Content areas of this block to fill with other shared blocks, by block ID. Applied once every block exists, so a
+    /// block can hold one declared after it. Empty when none are declared.
+    /// </summary>
+    public IReadOnlyList<ContentAreaAssignment> ContentAreaAssignments { get; }
+
+    /// <summary>
     /// Declares a shared block: its id, its content type, and optional configuration, image sizes and videos.
     /// </summary>
     public BlockDefinition(
@@ -55,7 +61,8 @@ public sealed class BlockDefinition
         IReadOnlyDictionary<string, (int Width, int Height)>? imageSizes = null,
         IReadOnlyDictionary<string, VideoSource>? videos = null,
         string? instance = null,
-        IReadOnlyDictionary<string, ImageProvider>? imageProviders = null)
+        IReadOnlyDictionary<string, ImageProvider>? imageProviders = null,
+        IReadOnlyList<ContentAreaAssignment>? contentAreaAssignments = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(type);
@@ -66,5 +73,6 @@ public sealed class BlockDefinition
         ImageProviders = ImageSet.Merge(imageSizes, imageProviders);
         Videos = videos ?? new Dictionary<string, VideoSource>();
         Instance = DefinitionInstance.Normalise(instance);
+        ContentAreaAssignments = contentAreaAssignments ?? [];
     }
 }

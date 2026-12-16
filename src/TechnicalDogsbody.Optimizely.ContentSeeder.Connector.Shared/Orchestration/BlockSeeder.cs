@@ -103,6 +103,69 @@ internal sealed class BlockSeeder(
     }
 
     /// <summary>
+    /// Fills the content areas that block definitions declare with other shared blocks. Runs once every block exists, so a
+    /// block can hold one declared after it. An area that already has items is left alone, so an editor's change is kept
+    /// and a later Seed only fills areas that are still empty. Set on the master language version only, as page content
+    /// areas are.
+    /// </summary>
+    internal void ApplyContentAreas(
+        IEnumerable<BlockDefinition> blocks,
+        IReadOnlyDictionary<string, ContentReference> blockRefs,
+        string masterLanguage,
+        CancellationToken ct)
+    {
+        foreach (var blockDef in blocks.Where(b => b.ContentAreaAssignments.Count > 0))
+        {
+            ct.ThrowIfCancellationRequested();
+
+            var blockRef = blockRefs[blockDef.Id];
+            if (!contentRepository.TryGet<BlockData>(blockRef, Cultures.Resolve(masterLanguage, logger), out var block))
+            {
+                logger.LogWarning(
+                    "ContentSeeder: Block {BlockId} could not be loaded, so its content areas were not set.", blockDef.Id);
+                continue;
+            }
+
+            BlockData? writable = null;
+            foreach (var assignment in blockDef.ContentAreaAssignments)
+            {
+                var property = blockDef.Type.GetProperty(assignment.PropertyName, BindingFlags.Public | BindingFlags.Instance);
+                if (property is null || !property.CanWrite || !property.PropertyType.IsAssignableFrom(typeof(ContentArea)))
+                    throw new InvalidOperationException(
+                        $"ContentAreaAssignment names '{blockDef.Type.Name}.{assignment.PropertyName}', which is not a writable ContentArea property.");
+
+                if (property.GetValue(block) is ContentArea { Items.Count: > 0 })
+                {
+                    logger.LogDebug("Keeping existing content of {Property} on block {BlockId}.", property.Name, blockDef.Id);
+                    continue;
+                }
+
+                var contentArea = new ContentArea();
+                foreach (string id in assignment.BlockIds)
+                {
+                    if (!blockRefs.TryGetValue(id, out var itemRef))
+                        throw new InvalidOperationException(
+                            $"ContentAreaAssignment on block '{blockDef.Id}.{assignment.PropertyName}' references unknown BlockId '{id}'. " +
+                            "Ensure this ID is declared in SeedTree.Blocks.");
+                    contentArea.Items.Add(new ContentAreaItem { ContentLink = itemRef.ToReferenceWithoutVersion() });
+                }
+
+                writable ??= block.CreateWritableClone() as BlockData
+                    ?? throw new InvalidOperationException($"Failed to get writable clone of block {blockRef}.");
+                property.SetValue(writable, contentArea);
+            }
+
+            if (writable is null)
+                continue;
+
+            contentRepository.Save(
+                (IContent)writable,
+                saves.ActionFor(writable, GetContentProperties(blockDef.Type), $"Block {blockDef.Id}"),
+                AccessLevel.NoAccess);
+        }
+    }
+
+    /// <summary>
     /// Creates the master-language version of a shared block, populated by the content provider, saves it, and tracks it.
     /// </summary>
     internal async Task<ContentReference> CreateBlockAsync(

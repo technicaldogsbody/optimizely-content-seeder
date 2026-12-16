@@ -87,7 +87,7 @@ public sealed class SiteSeedDefinition : ISeedDefinition
 | Type | Constructor | Notes |
 |------|-------------|-------|
 | `SeedTree` | `(blocks?, nodes?, sections?)` | Root. Blocks are created first, then sections, then pages. |
-| `BlockDefinition` | `(id, type, configure?, imageSizes?)` | A shared block. `id` is referenced by `ContentAreaAssignment`. |
+| `BlockDefinition` | `(id, type, configure?, imageSizes?, ..., contentAreaAssignments?)` | A shared block. `id` is referenced by `ContentAreaAssignment`. `contentAreaAssignments` fills the block's own `ContentArea` property with other shared blocks (block ids only, not itself, not page keys), e.g. a carousel holding cards. |
 | `SeedNode` | `(type, count = 1, contentAreaAssignments?, sections?, configure?, imageSizes?, children?, ..., key?, references?)` | A page (or any content under a parent). Always use named arguments. `key` names the page so other pages can point at it (count must be 1). |
 | `ContentAreaAssignment` | `(propertyName, blockIds)` | `propertyName` is a `ContentArea` property on that node's type. Each id is a block id or a page `key`; an area naming a page is filled after the whole tree exists. |
 | `ContentReferenceAssignment` | `(propertyName, key)` (or `SeedFactory.Reference(...)`) | In a page's `references`. Sets a `ContentReference`/`PageReference` property to a keyed page or a shared block id, after the whole tree exists, so siblings and later pages work. |

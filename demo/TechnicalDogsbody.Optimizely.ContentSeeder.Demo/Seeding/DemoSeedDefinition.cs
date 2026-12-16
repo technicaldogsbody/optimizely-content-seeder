@@ -252,6 +252,11 @@ public sealed class DemoSeedDefinition : IAiSeedDefinition
             new("teaser1", typeof(TeaserBlock), imageSizes: Image(nameof(TeaserBlock.ThumbnailImage), 400, 300)),
             new("teaser2", typeof(TeaserBlock), imageSizes: Image(nameof(TeaserBlock.ThumbnailImage), 400, 300)),
 
+            // A block that holds other shared blocks in its own content area. It is declared before the cards it holds:
+            // block content areas are filled once every block exists. Cards can be any block type, so a promo goes in too.
+            new("card-carousel", typeof(CardCarouselBlock),
+                contentAreaAssignments: [new ContentAreaAssignment(nameof(CardCarouselBlock.Cards), ["teaser1", "promo2", "teaser2"])]),
+
             // ── Videos as plain blocks, one for each way of choosing one ──
             // A random recent video from a YouTube channel, with its real title as the caption.
             new("video-youtube", typeof(VideoBlock),
@@ -580,7 +585,7 @@ public sealed class DemoSeedDefinition : IAiSeedDefinition
                 new ContentAreaAssignment(nameof(StartPage.HeroArea), ["hero"]),
                 new ContentAreaAssignment(nameof(StartPage.PromoArea),
                 [
-                    "promo1", "promo2", "promo3", "promo-no-image",
+                    "promo1", "promo2", "promo3", "promo-no-image", "card-carousel",
                     "video-youtube", "video-youtube-handle", "video-youtube-playlist", "video-vimeo-channel",
                     "video-url-list", "video-bad-feed-fallback", "video-uploaded", "video-uploaded-and-url",
                 ])
