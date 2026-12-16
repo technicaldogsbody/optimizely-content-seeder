@@ -36,9 +36,18 @@ internal sealed class BlockSeeder(
     ContentSeederOptions options,
     ILogger logger)
 {
-    // Blocks saved as a draft because a content area or reference is filled in later (see ApplyContentAreas), by id. The
-    // saved instance is kept, since a draft cannot be loaded back by the content loader before it is published.
+    // Blocks saved as a draft because a content area or reference is filled in later (see ApplyContentAreas), by block id and
+    // language. The saved instance is kept, since a draft cannot be loaded back by the content loader before it is published.
     private readonly Dictionary<string, BlockData> _awaitingLinks = new(StringComparer.Ordinal);
+
+    private static string DraftKey(string blockId, string language) => $"{blockId}|{language}";
+
+    // A block with deferred links is saved without validation: its own rules (a minimum number of items on a content area,
+    // say) cannot hold until the links are set. Validation runs when it is published, once they are.
+    private static SaveAction DeferredSave => SaveAction.Save | SaveAction.SkipValidation;
+
+    private static bool HasDeferredLinks(BlockDefinition blockDef)
+        => blockDef.ContentAreaAssignments.Count > 0 || blockDef.References.Count > 0;
 
     /// <summary>
     /// Creates one language version of a shared block, translated from the master or generated for the language, then tracks it as complete.
@@ -101,125 +110,155 @@ internal sealed class BlockSeeder(
         };
         await seedTracker.InsertAsync(trackRecord, ct).ConfigureAwait(false);
 
+        bool linksLater = HasDeferredLinks(blockDef);
         var branchRef = contentRepository.Save(
-            branchContent, saves.ActionFor(branchContent, GetContentProperties(blockDef.Type), $"Block {blockDef.Id} ({language})"), AccessLevel.NoAccess);
+            branchContent,
+            linksLater ? DeferredSave : saves.ActionFor(branchContent, GetContentProperties(blockDef.Type), $"Block {blockDef.Id} ({language})"),
+            AccessLevel.NoAccess);
+        if (linksLater)
+            _awaitingLinks[DraftKey(blockDef.Id, language)] = branch;
         await seedTracker.MarkCompleteAsync(trackRecord.Id, branchRef.ID, ct).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Fills the content areas that block definitions declare with other shared blocks and keyed pages. Runs once every
-    /// block and page exists, so an area can hold a block declared after it or a page created after the block. An area that already has items is left alone, so an editor's change is kept
-    /// and a later Seed only fills areas that are still empty. Set on the master language version only, as page content
-    /// areas are.
+    /// Fills the content areas and content references that block definitions declare, with other shared blocks and keyed
+    /// pages. Runs once every block and page exists, so an area can hold a block declared after it or a page created after
+    /// the block. A property that already has a value is left alone, so an editor's change is kept and a later Seed only
+    /// fills what is still empty. <c>[CultureSpecific]</c> properties are set on every language version; other properties
+    /// are shared by the CMS and set on the master only. A block that was held back as a draft is published here.
     /// </summary>
     internal void ApplyContentAreas(
         IEnumerable<BlockDefinition> blocks,
         IReadOnlyDictionary<string, ContentReference> blockRefs,
         PageLinks links,
         string masterLanguage,
+        string[] additionalLanguages,
         CancellationToken ct)
     {
-        ContentReference ResolveLink(BlockDefinition owner, string property, string key)
+        foreach (var blockDef in blocks.Where(HasDeferredLinks))
+        {
+            using var _ = SeedInstanceScope.Enter(blockDef.Instance);
+
+            foreach (string language in new[] { masterLanguage }.Concat(additionalLanguages))
+            {
+                ct.ThrowIfCancellationRequested();
+                ApplyLinksToLanguage(blockDef, blockRefs, links, language, language == masterLanguage);
+            }
+        }
+    }
+
+    private void ApplyLinksToLanguage(
+        BlockDefinition blockDef,
+        IReadOnlyDictionary<string, ContentReference> blockRefs,
+        PageLinks links,
+        string language,
+        bool isMaster)
+    {
+        ContentReference Resolve(string property, string key)
         {
             if (blockRefs.TryGetValue(key, out var link) || links.TryGetPage(key, out link))
                 return link.ToReferenceWithoutVersion();
             throw new InvalidOperationException(
-                $"'{owner.Type.Name}.{property}' on block '{owner.Id}' references unknown key '{key}'. " +
+                $"'{blockDef.Type.Name}.{property}' on block '{blockDef.Id}' references unknown key '{key}'. " +
                 "Give the target page that key, or declare a block with that ID in SeedTree.Blocks.");
         }
 
-        foreach (var blockDef in blocks.Where(b => b.ContentAreaAssignments.Count > 0 || b.References.Count > 0))
+        // A language version may only set [CultureSpecific] properties; the others are shared from the master.
+        bool Applies(PropertyInfo property)
+            => isMaster || property.GetCustomAttribute<CultureSpecificAttribute>() is not null;
+
+        var blockRef = blockRefs[blockDef.Id];
+        bool wasDraft = _awaitingLinks.Remove(DraftKey(blockDef.Id, language), out var draft);
+        var block = draft;
+        if (block is null && contentRepository.TryGet<BlockData>(blockRef, Cultures.Resolve(language, logger), out var loaded))
+            block = loaded;
+
+        if (block is null)
         {
-            ct.ThrowIfCancellationRequested();
-
-            var blockRef = blockRefs[blockDef.Id];
-            bool wasDraft = _awaitingLinks.Remove(blockDef.Id, out var draft);
-            var block = draft;
-            if (block is null && contentRepository.TryGet<BlockData>(blockRef, Cultures.Resolve(masterLanguage, logger), out var loaded))
-                block = loaded;
-
-            if (block is null)
-            {
-                logger.LogWarning(
-                    "ContentSeeder: Block {BlockId} could not be loaded, so its content areas were not set.", blockDef.Id);
-                continue;
-            }
-
-            BlockData? writable = null;
-            foreach (var assignment in blockDef.ContentAreaAssignments)
-            {
-                var property = blockDef.Type.GetProperty(assignment.PropertyName, BindingFlags.Public | BindingFlags.Instance);
-                if (property is null || !property.CanWrite || !property.PropertyType.IsAssignableFrom(typeof(ContentArea)))
-                    throw new InvalidOperationException(
-                        $"ContentAreaAssignment names '{blockDef.Type.Name}.{assignment.PropertyName}', which is not a writable ContentArea property.");
-
-                if (property.GetValue(block) is ContentArea { Items.Count: > 0 })
-                {
-                    logger.LogDebug("Keeping existing content of {Property} on block {BlockId}.", property.Name, blockDef.Id);
-                    continue;
-                }
-
-                var contentArea = new ContentArea();
-                foreach (string id in assignment.BlockIds)
-                {
-                    if (!blockRefs.TryGetValue(id, out var itemRef) && !links.TryGetPage(id, out itemRef))
-                        throw new InvalidOperationException(
-                            $"ContentAreaAssignment on block '{blockDef.Id}.{assignment.PropertyName}' references unknown id '{id}'. " +
-                            "Declare a block with this ID in SeedTree.Blocks, or give the target page this key.");
-                    contentArea.Items.Add(new ContentAreaItem { ContentLink = itemRef.ToReferenceWithoutVersion() });
-                }
-
-                writable ??= block.CreateWritableClone() as BlockData
-                    ?? throw new InvalidOperationException($"Failed to get writable clone of block {blockRef}.");
-                property.SetValue(writable, contentArea);
-            }
-
-            foreach (var group in blockDef.References.GroupBy(r => r.PropertyName))
-            {
-                var property = blockDef.Type.GetProperty(group.Key, BindingFlags.Public | BindingFlags.Instance);
-                if (property is null || !property.CanWrite)
-                    throw new InvalidOperationException(
-                        $"ContentReferenceAssignment names '{blockDef.Type.Name}.{group.Key}', which is not a writable property.");
-
-                var targets = group.Select(r => ResolveLink(blockDef, r.PropertyName, r.Key)).ToList();
-                if (PageSeeder.IsReferenceList(property))
-                {
-                    if (property.GetValue(block) is IList<ContentReference> { Count: > 0 })
-                        continue;
-                    writable ??= block.CreateWritableClone() as BlockData
-                        ?? throw new InvalidOperationException($"Failed to get writable clone of block {blockRef}.");
-                    property.SetValue(writable, targets);
-                }
-                else if (typeof(ContentReference).IsAssignableFrom(property.PropertyType)
-                         && property.PropertyType.IsAssignableFrom(typeof(ContentReference)))
-                {
-                    if (property.GetValue(block) is ContentReference current && !ContentReference.IsNullOrEmpty(current))
-                        continue;
-                    writable ??= block.CreateWritableClone() as BlockData
-                        ?? throw new InvalidOperationException($"Failed to get writable clone of block {blockRef}.");
-                    property.SetValue(writable, targets[0]);
-                }
-                else
-                {
-                    throw new InvalidOperationException(
-                        $"ContentReferenceAssignment names '{blockDef.Type.Name}.{group.Key}', which is a {property.PropertyType.Name}. " +
-                        "It must be a ContentReference or an IList<ContentReference>.");
-                }
-            }
-
-            // Nothing to set, but the block was held back as a draft: publish it as it is.
-            if (writable is null && wasDraft)
-                writable = block.CreateWritableClone() as BlockData
-                    ?? throw new InvalidOperationException($"Failed to get writable clone of block {blockRef}.");
-
-            if (writable is null)
-                continue;
-
-            contentRepository.Save(
-                (IContent)writable,
-                saves.ActionFor(writable, GetContentProperties(blockDef.Type), $"Block {blockDef.Id}"),
-                AccessLevel.NoAccess);
+            logger.LogWarning(
+                "ContentSeeder: Block {BlockId} ({Language}) could not be loaded, so its content areas were not set.", blockDef.Id, language);
+            return;
         }
+
+        BlockData Writable() => block.CreateWritableClone() as BlockData
+            ?? throw new InvalidOperationException($"Failed to get writable clone of block {blockRef}.");
+
+        BlockData? writable = null;
+        foreach (var assignment in blockDef.ContentAreaAssignments)
+        {
+            var property = blockDef.Type.GetProperty(assignment.PropertyName, BindingFlags.Public | BindingFlags.Instance);
+            if (property is null || !property.CanWrite || !property.PropertyType.IsAssignableFrom(typeof(ContentArea)))
+                throw new InvalidOperationException(
+                    $"ContentAreaAssignment names '{blockDef.Type.Name}.{assignment.PropertyName}', which is not a writable ContentArea property.");
+
+            if (!Applies(property))
+                continue;
+
+            if (property.GetValue(block) is ContentArea { Items.Count: > 0 })
+            {
+                logger.LogDebug("Keeping existing content of {Property} on block {BlockId}.", property.Name, blockDef.Id);
+                continue;
+            }
+
+            var contentArea = new ContentArea();
+            foreach (string id in assignment.BlockIds)
+            {
+                if (!blockRefs.TryGetValue(id, out var itemRef) && !links.TryGetPage(id, out itemRef))
+                    throw new InvalidOperationException(
+                        $"ContentAreaAssignment on block '{blockDef.Id}.{assignment.PropertyName}' references unknown id '{id}'. " +
+                        "Declare a block with this ID in SeedTree.Blocks, or give the target page this key.");
+                contentArea.Items.Add(new ContentAreaItem { ContentLink = itemRef.ToReferenceWithoutVersion() });
+            }
+
+            writable ??= Writable();
+            property.SetValue(writable, contentArea);
+        }
+
+        foreach (var group in blockDef.References.GroupBy(r => r.PropertyName))
+        {
+            var property = blockDef.Type.GetProperty(group.Key, BindingFlags.Public | BindingFlags.Instance);
+            if (property is null || !property.CanWrite)
+                throw new InvalidOperationException(
+                    $"ContentReferenceAssignment names '{blockDef.Type.Name}.{group.Key}', which is not a writable property.");
+
+            bool isList = PageSeeder.IsReferenceList(property);
+            if (!isList && !(typeof(ContentReference).IsAssignableFrom(property.PropertyType)
+                             && property.PropertyType.IsAssignableFrom(typeof(ContentReference))))
+                throw new InvalidOperationException(
+                    $"ContentReferenceAssignment names '{blockDef.Type.Name}.{group.Key}', which is a {property.PropertyType.Name}. " +
+                    "It must be a ContentReference or an IList<ContentReference>.");
+
+            if (!Applies(property))
+                continue;
+
+            var targets = group.Select(r => Resolve(r.PropertyName, r.Key)).ToList();
+            if (isList)
+            {
+                if (property.GetValue(block) is IList<ContentReference> { Count: > 0 })
+                    continue;
+                writable ??= Writable();
+                property.SetValue(writable, targets);
+            }
+            else
+            {
+                if (property.GetValue(block) is ContentReference current && !ContentReference.IsNullOrEmpty(current))
+                    continue;
+                writable ??= Writable();
+                property.SetValue(writable, targets[0]);
+            }
+        }
+
+        // Nothing to set, but the block was held back as a draft: publish it as it is.
+        if (writable is null && wasDraft)
+            writable = Writable();
+
+        if (writable is null)
+            return;
+
+        contentRepository.Save(
+            (IContent)writable,
+            saves.ActionFor(writable, GetContentProperties(blockDef.Type), $"Block {blockDef.Id} ({language})"),
+            AccessLevel.NoAccess);
     }
 
     /// <summary>
@@ -301,13 +340,13 @@ internal sealed class BlockSeeder(
         // A block whose content areas or references are filled in later is saved as a draft now, so it is not published
         // while they are still empty (its own rules, such as a minimum number of items, may not hold yet). It is published
         // once they are set.
-        bool linksLater = blockDef.ContentAreaAssignments.Count > 0 || blockDef.References.Count > 0;
+        bool linksLater = HasDeferredLinks(blockDef);
         var savedRef = contentRepository.Save(
             blockContent,
-            linksLater ? SaveAction.Save : saves.ActionFor(blockContent, GetContentProperties(blockDef.Type), $"Block {blockDef.Id}"),
+            linksLater ? DeferredSave : saves.ActionFor(blockContent, GetContentProperties(blockDef.Type), $"Block {blockDef.Id}"),
             AccessLevel.NoAccess);
         if (linksLater)
-            _awaitingLinks[blockDef.Id] = block;
+            _awaitingLinks[DraftKey(blockDef.Id, language)] = block;
 
         trackRecord.ContentId = savedRef.ID;
         await seedTracker.MarkCompleteAsync(trackRecord.Id, savedRef.ID, ct).ConfigureAwait(false);

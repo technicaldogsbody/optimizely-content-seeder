@@ -339,7 +339,7 @@ public class SeedOrchestratorBlockContentAreaTests
 
         var carouselSaves = harness.Actions.Where(a => a.Content is StubCarousel).ToList();
         Assert.Equal(2, carouselSaves.Count);
-        Assert.Equal(SaveAction.Save, carouselSaves[0].Action);
+        Assert.Equal(SaveAction.Save | SaveAction.SkipValidation, carouselSaves[0].Action);
         Assert.Empty(((StubCarousel)carouselSaves[0].Content).Cards?.Items ?? []);
         Assert.Equal(SaveAction.Publish, carouselSaves[1].Action);
         Assert.Single(((StubCarousel)carouselSaves[1].Content).Cards!.Items);

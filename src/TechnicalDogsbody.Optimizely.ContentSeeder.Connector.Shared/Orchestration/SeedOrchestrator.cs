@@ -285,7 +285,7 @@ internal sealed class SeedOrchestrator(
         Pages.ApplyReferences(links, blockRefs, masterLanguage, additionalLanguages, ct);
 
         // 5. Fill the content areas of blocks that hold other blocks or keyed pages, now that both exist.
-        Blocks.ApplyContentAreas(tree.Blocks, blockRefs, links, masterLanguage, ct);
+        Blocks.ApplyContentAreas(tree.Blocks, blockRefs, links, masterLanguage, additionalLanguages, ct);
     }
 
     // ── private: resuming over existing content ──────────────────────────────
