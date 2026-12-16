@@ -35,6 +35,10 @@ public static partial class SeedTreeFingerprint
             foreach (var assignment in block.ContentAreaAssignments)
                 sb.Append(" BA|").Append(block.Id).Append('|').Append(assignment.PropertyName).Append('|').AppendJoin(',', assignment.BlockIds).Append('\n');
 
+        foreach (var block in tree.Blocks)
+            foreach (var reference in block.References)
+                sb.Append(" BR|").Append(block.Id).Append('|').Append(reference.PropertyName).Append('|').Append(reference.Key).Append('\n');
+
         AppendSections(sb, tree);
 
         foreach (var node in tree.Nodes)

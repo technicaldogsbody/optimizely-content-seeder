@@ -153,6 +153,17 @@ new BlockDefinition(
 
 The IDs can be other blocks in `SeedTree.Blocks` (not the block itself) or the `key` of a page in the tree. The block can be declared before or after what it holds. The area is filled on the master language version once every block and page exists, and only if it is still empty.
 
+A block can also point its content reference properties at other seeded content with `references`, the same way a page does. A property of type `IList<ContentReference>`, such as a list of categories, takes every reference made to it, in order:
+
+```csharp
+new BlockDefinition("news-card", typeof(CardBlock),
+    references:
+    [
+        SeedFactory.Reference(nameof(CardBlock.Categories), "cat-news"),
+        SeedFactory.Reference(nameof(CardBlock.Categories), "cat-offers"),
+    ])
+```
+
 ### SeedNode
 
 Declares a page type and its children. `count` controls how many independent instances are created.

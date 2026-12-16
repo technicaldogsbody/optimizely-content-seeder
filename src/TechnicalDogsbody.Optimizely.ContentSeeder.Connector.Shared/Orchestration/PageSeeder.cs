@@ -150,7 +150,8 @@ internal sealed class PageSeeder(
             {
                 var property = ReferenceProperty(node, reference);
                 // Any reference will do: only whether the target is a page or a block matters here.
-                _ = ToPropertyValue(node, reference, property, (new ContentReference(1), !blockIds.Contains(reference.Key)));
+                if (!IsReferenceList(property))
+                    _ = ToPropertyValue(node, reference, property, (new ContentReference(1), !blockIds.Contains(reference.Key)));
             }
 
             ValidateReferenceProperties(node.Children, blockIds);
@@ -173,8 +174,26 @@ internal sealed class PageSeeder(
         }
 
         PageData? writable = null;
-        foreach (var (reference, property, target) in targets)
+        foreach (var group in targets.GroupBy(t => t.Property))
         {
+            var property = group.Key;
+            if (IsReferenceList(property))
+            {
+                // A list property takes every reference made to it, in the order they were declared.
+                if (property.GetValue(page) is IList<ContentReference> { Count: > 0 })
+                {
+                    logger.LogDebug("Keeping existing value of {Property} on page {ContentId} ({Language}).",
+                        property.Name, pageRef.ID, language);
+                    continue;
+                }
+
+                writable ??= page.CreateWritableClone() as PageData
+                    ?? throw new InvalidOperationException($"Failed to get writable clone of page {pageRef}.");
+                property.SetValue(writable, group.Select(t => t.Target.Link.ToReferenceWithoutVersion()).ToList());
+                continue;
+            }
+
+            var (reference, _, target) = group.First();
             if (property.GetValue(page) is ContentReference current && !ContentReference.IsNullOrEmpty(current))
             {
                 logger.LogDebug("Keeping existing value of {Property} on page {ContentId} ({Language}).",
@@ -224,13 +243,17 @@ internal sealed class PageSeeder(
             throw new InvalidOperationException(
                 $"ContentReferenceAssignment names '{node.Type.Name}.{reference.PropertyName}', which is not a writable property.");
 
-        if (!typeof(ContentReference).IsAssignableFrom(property.PropertyType))
+        if (!typeof(ContentReference).IsAssignableFrom(property.PropertyType) && !IsReferenceList(property))
             throw new InvalidOperationException(
                 $"ContentReferenceAssignment names '{node.Type.Name}.{reference.PropertyName}', which is a {property.PropertyType.Name}. " +
-                "It must be a ContentReference or PageReference.");
+                "It must be a ContentReference, a PageReference or an IList<ContentReference>.");
 
         return property;
     }
+
+    // An IList<ContentReference> property, such as a list of categories, which several references can fill.
+    internal static bool IsReferenceList(PropertyInfo property)
+        => property.PropertyType == typeof(IList<ContentReference>) || property.PropertyType == typeof(List<ContentReference>);
 
     private static PropertyInfo ContentAreaProperty(SeedNode node, ContentAreaAssignment area)
     {

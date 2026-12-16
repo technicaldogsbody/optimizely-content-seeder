@@ -52,6 +52,13 @@ public sealed class BlockDefinition
     public IReadOnlyList<ContentAreaAssignment> ContentAreaAssignments { get; }
 
     /// <summary>
+    /// Content reference properties of this block to point at other seeded content: a page's <c>key</c> or a block's id.
+    /// A property of type <c>IList&lt;ContentReference&gt;</c>, such as categories, takes every reference made to it.
+    /// Applied once every block and page exists. Empty when none are declared.
+    /// </summary>
+    public IReadOnlyList<ContentReferenceAssignment> References { get; }
+
+    /// <summary>
     /// Declares a shared block: its id, its content type, and optional configuration, image sizes and videos.
     /// </summary>
     public BlockDefinition(
@@ -62,7 +69,8 @@ public sealed class BlockDefinition
         IReadOnlyDictionary<string, VideoSource>? videos = null,
         string? instance = null,
         IReadOnlyDictionary<string, ImageProvider>? imageProviders = null,
-        IReadOnlyList<ContentAreaAssignment>? contentAreaAssignments = null)
+        IReadOnlyList<ContentAreaAssignment>? contentAreaAssignments = null,
+        IReadOnlyList<ContentReferenceAssignment>? references = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(type);
@@ -74,5 +82,6 @@ public sealed class BlockDefinition
         Videos = videos ?? new Dictionary<string, VideoSource>();
         Instance = DefinitionInstance.Normalise(instance);
         ContentAreaAssignments = contentAreaAssignments ?? [];
+        References = references ?? [];
     }
 }

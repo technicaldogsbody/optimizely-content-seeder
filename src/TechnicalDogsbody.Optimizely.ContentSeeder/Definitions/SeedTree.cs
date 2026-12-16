@@ -47,6 +47,17 @@ public class SeedTree
         CollectKeys(Nodes, seen, pageKeys);
         ValidateNodes(Nodes, seen, pageKeys);
 
+        foreach (var block in Blocks)
+        {
+            foreach (var reference in block.References)
+            {
+                if (!seen.Contains(reference.Key) && !pageKeys.Contains(reference.Key))
+                    throw new InvalidOperationException(
+                        $"ContentReferenceAssignment on block '{block.Id}.{reference.PropertyName}' references unknown key '{reference.Key}'. " +
+                        "Give the target page that key, or declare a block with that ID in SeedTree.Blocks.");
+            }
+        }
+
         // A block's own content area can hold other shared blocks and keyed pages. It is filled after the page tree exists.
         foreach (var block in Blocks)
         {

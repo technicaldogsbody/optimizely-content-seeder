@@ -39,7 +39,11 @@ public class SeedOrchestratorBlockContentAreaTests
         public ContentArea? Cards { get; set; }
     }
 
-    private sealed class StubCard : StubBlock { }
+    private sealed class StubCard : StubBlock
+    {
+        public IList<ContentReference>? Categories { get; set; }
+        public ContentReference? Single { get; set; }
+    }
 
     private sealed class StubPage : PageData
     {
@@ -48,6 +52,7 @@ public class SeedOrchestratorBlockContentAreaTests
         public override ContentReference ParentLink { get; set; } = ContentReference.EmptyReference;
         public override Guid ContentGuid { get; set; } = Guid.NewGuid();
         public override ContentReference ContentLink { get; set; } = ContentReference.EmptyReference;
+        public IList<ContentReference>? Categories { get; set; }
     }
 
     private sealed class LambdaSeedDefinition(string id, Func<SeedTree> build) : ISeedDefinition
@@ -55,6 +60,8 @@ public class SeedOrchestratorBlockContentAreaTests
         public string Id => id;
         public SeedTree Build() => build();
     }
+
+    private delegate bool TryGetPage(ContentReference link, CultureInfo culture, out PageData page);
 
     private delegate bool TryGetBlock(ContentReference link, CultureInfo culture, out BlockData block);
 
@@ -89,6 +96,12 @@ public class SeedOrchestratorBlockContentAreaTests
         repo.Setup(r => r.GetDefault<ContentFolder>(It.IsAny<ContentReference>())).Returns(() => new ContentFolder());
 
         var loader = new Mock<IContentLoader>();
+        loader.Setup(l => l.TryGet(It.IsAny<ContentReference>(), It.IsAny<CultureInfo>(), out It.Ref<PageData>.IsAny))
+            .Returns(new TryGetPage((ContentReference link, CultureInfo _, out PageData page) =>
+            {
+                page = saved.TryGetValue(link.ID, out var content) ? (PageData)content : null!;
+                return page is not null;
+            }));
         loader.Setup(l => l.GetChildren<ContentFolder>(It.IsAny<ContentReference>())).Returns([]);
 
         var tracker = new Mock<ISeedTracker>();
@@ -220,6 +233,68 @@ public class SeedOrchestratorBlockContentAreaTests
         Assert.Equal(
             [card.ContentLink.ID, page.ContentLink.ID],
             carousel.Cards!.Items.Select(i => i.ContentLink.ID));
+    }
+
+    [Fact]
+    public async Task ABlockListReference_TakesEveryReferenceMade_InOrder()
+    {
+        var tree = new SeedTree(blocks:
+        [
+            new BlockDefinition("card", typeof(StubCard),
+                references:
+                [
+                    new ContentReferenceAssignment(nameof(StubCard.Categories), "cat-b"),
+                    new ContentReferenceAssignment(nameof(StubCard.Categories), "cat-a"),
+                    new ContentReferenceAssignment(nameof(StubCard.Single), "cat-a"),
+                ]),
+            new BlockDefinition("cat-a", typeof(StubCard)),
+            new BlockDefinition("cat-b", typeof(StubCard)),
+        ]);
+        var harness = Build(tree);
+
+        await harness.Sut.SeedAsync();
+
+        var all = harness.Saved.Values.OfType<StubCard>().ToList();
+        var card = all.Single(c => c.Categories is { Count: > 0 });
+        var others = all.Where(c => c != card).OrderBy(c => c.ContentLink.ID).ToList(); // cat-a first, then cat-b
+        Assert.Equal([others[1].ContentLink.ID, others[0].ContentLink.ID], card.Categories!.Select(c => c.ID));
+        Assert.Equal(others[0].ContentLink.ID, card.Single!.ID);
+    }
+
+    [Fact]
+    public void Validate_ABlockReferenceToAnUnknownKey_Throws()
+    {
+        var tree = new SeedTree(blocks:
+        [
+            new BlockDefinition("card", typeof(StubCard), references: [new ContentReferenceAssignment(nameof(StubCard.Categories), "nope")]),
+        ]);
+
+        Assert.Throws<InvalidOperationException>(tree.Validate);
+    }
+
+    [Fact]
+    public async Task APageListReference_TakesEveryReferenceMade()
+    {
+        var tree = new SeedTree(
+            blocks: [new BlockDefinition("cat-a", typeof(StubCard)), new BlockDefinition("cat-b", typeof(StubCard))],
+            nodes:
+            [
+                new SeedNode(typeof(StubPage),
+                    references:
+                    [
+                        new ContentReferenceAssignment(nameof(StubPage.Categories), "cat-a"),
+                        new ContentReferenceAssignment(nameof(StubPage.Categories), "cat-b"),
+                    ]),
+            ]);
+        var harness = Build(tree);
+
+        await harness.Sut.SeedAsync();
+
+        var page = harness.Saved.Values.OfType<StubPage>().Single();
+        Assert.Equal(2, page.Categories!.Count);
+        Assert.Equal(
+            harness.Saved.Values.OfType<StubCard>().Select(c => c.ContentLink.ID).OrderBy(i => i),
+            page.Categories.Select(c => c.ID).OrderBy(i => i));
     }
 
     [Fact]

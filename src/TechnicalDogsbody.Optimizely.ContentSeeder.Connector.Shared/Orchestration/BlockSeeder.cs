@@ -115,7 +115,16 @@ internal sealed class BlockSeeder(
         string masterLanguage,
         CancellationToken ct)
     {
-        foreach (var blockDef in blocks.Where(b => b.ContentAreaAssignments.Count > 0))
+        ContentReference ResolveLink(BlockDefinition owner, string property, string key)
+        {
+            if (blockRefs.TryGetValue(key, out var link) || links.TryGetPage(key, out link))
+                return link.ToReferenceWithoutVersion();
+            throw new InvalidOperationException(
+                $"'{owner.Type.Name}.{property}' on block '{owner.Id}' references unknown key '{key}'. " +
+                "Give the target page that key, or declare a block with that ID in SeedTree.Blocks.");
+        }
+
+        foreach (var blockDef in blocks.Where(b => b.ContentAreaAssignments.Count > 0 || b.References.Count > 0))
         {
             ct.ThrowIfCancellationRequested();
 
@@ -154,6 +163,39 @@ internal sealed class BlockSeeder(
                 writable ??= block.CreateWritableClone() as BlockData
                     ?? throw new InvalidOperationException($"Failed to get writable clone of block {blockRef}.");
                 property.SetValue(writable, contentArea);
+            }
+
+            foreach (var group in blockDef.References.GroupBy(r => r.PropertyName))
+            {
+                var property = blockDef.Type.GetProperty(group.Key, BindingFlags.Public | BindingFlags.Instance);
+                if (property is null || !property.CanWrite)
+                    throw new InvalidOperationException(
+                        $"ContentReferenceAssignment names '{blockDef.Type.Name}.{group.Key}', which is not a writable property.");
+
+                var targets = group.Select(r => ResolveLink(blockDef, r.PropertyName, r.Key)).ToList();
+                if (PageSeeder.IsReferenceList(property))
+                {
+                    if (property.GetValue(block) is IList<ContentReference> { Count: > 0 })
+                        continue;
+                    writable ??= block.CreateWritableClone() as BlockData
+                        ?? throw new InvalidOperationException($"Failed to get writable clone of block {blockRef}.");
+                    property.SetValue(writable, targets);
+                }
+                else if (typeof(ContentReference).IsAssignableFrom(property.PropertyType)
+                         && property.PropertyType.IsAssignableFrom(typeof(ContentReference)))
+                {
+                    if (property.GetValue(block) is ContentReference current && !ContentReference.IsNullOrEmpty(current))
+                        continue;
+                    writable ??= block.CreateWritableClone() as BlockData
+                        ?? throw new InvalidOperationException($"Failed to get writable clone of block {blockRef}.");
+                    property.SetValue(writable, targets[0]);
+                }
+                else
+                {
+                    throw new InvalidOperationException(
+                        $"ContentReferenceAssignment names '{blockDef.Type.Name}.{group.Key}', which is a {property.PropertyType.Name}. " +
+                        "It must be a ContentReference or an IList<ContentReference>.");
+                }
             }
 
             if (writable is null)
