@@ -42,7 +42,12 @@ public class SeedTree
                     $"Duplicate BlockDefinition.Id '{block.Id}' found in SeedTree.Blocks. Each block ID must be unique.");
         }
 
-        // A block's own content areas can only hold shared blocks: pages are created after every block.
+        // Page keys share one namespace with block ids, so an id in an assignment always means exactly one item.
+        var pageKeys = new HashSet<string>(StringComparer.Ordinal);
+        CollectKeys(Nodes, seen, pageKeys);
+        ValidateNodes(Nodes, seen, pageKeys);
+
+        // A block's own content area can hold other shared blocks and keyed pages. It is filled after the page tree exists.
         foreach (var block in Blocks)
         {
             foreach (var assignment in block.ContentAreaAssignments)
@@ -52,18 +57,13 @@ public class SeedTree
                     if (id == block.Id)
                         throw new InvalidOperationException(
                             $"ContentAreaAssignment on block '{block.Id}.{assignment.PropertyName}' contains the block itself.");
-                    if (!seen.Contains(id))
+                    if (!seen.Contains(id) && !pageKeys.Contains(id))
                         throw new InvalidOperationException(
                             $"ContentAreaAssignment on block '{block.Id}.{assignment.PropertyName}' references unknown BlockId '{id}'. " +
-                            "A block's content area can only hold blocks declared in SeedTree.Blocks.");
+                            "Declare a block with this ID in SeedTree.Blocks, or give the target page this key.");
                 }
             }
         }
-
-        // Page keys share one namespace with block ids, so an id in an assignment always means exactly one item.
-        var pageKeys = new HashSet<string>(StringComparer.Ordinal);
-        CollectKeys(Nodes, seen, pageKeys);
-        ValidateNodes(Nodes, seen, pageKeys);
         ValidateReferences(Nodes, seen, pageKeys);
     }
 

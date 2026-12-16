@@ -252,10 +252,14 @@ public sealed class DemoSeedDefinition : IAiSeedDefinition
             new("teaser1", typeof(TeaserBlock), imageSizes: Image(nameof(TeaserBlock.ThumbnailImage), 400, 300)),
             new("teaser2", typeof(TeaserBlock), imageSizes: Image(nameof(TeaserBlock.ThumbnailImage), 400, 300)),
 
-            // A block that holds other shared blocks in its own content area. It is declared before the cards it holds:
-            // block content areas are filled once every block exists. Cards can be any block type, so a promo goes in too.
+            // A block that holds other shared blocks and a keyed page in its own content area. It is declared before what it
+            // holds: block content areas are filled once every block and page exists. Cards can be any block type or page.
             new("card-carousel", typeof(CardCarouselBlock),
-                contentAreaAssignments: [new ContentAreaAssignment(nameof(CardCarouselBlock.Cards), ["teaser1", "promo2", "teaser2"])]),
+                contentAreaAssignments:
+                [
+                    new ContentAreaAssignment(nameof(CardCarouselBlock.Cards),
+                        ["teaser1", "promo2", "featured-article", "teaser2", "promo3"]),
+                ]),
 
             // ── Videos as plain blocks, one for each way of choosing one ──
             // A random recent video from a YouTube channel, with its real title as the caption.
@@ -473,6 +477,13 @@ public sealed class DemoSeedDefinition : IAiSeedDefinition
             },
             imageSizes: Image(nameof(ArticlePage.HeroImage), 1200, 630));
 
+        // Keyed, so the card carousel block can hold it (see "card-carousel" above).
+        var featuredArticle = SeedFactory.Page(
+            type: typeof(ArticlePage),
+            key: "featured-article",
+            configure: (page, _) => ((ArticlePage)page).Name = "Featured article",
+            imageSizes: Image(nameof(ArticlePage.HeroImage), 1200, 630));
+
         var productPage = SeedFactory.Page(
             type: typeof(ProductPage),
             count: 3,
@@ -596,7 +607,7 @@ public sealed class DemoSeedDefinition : IAiSeedDefinition
                 .Image($"{nameof(StartPage.FooterColumns)}.{nameof(FooterColumnBlock.Logo)}", 200, 80),
             children:
             [
-                articlePage, productPage, articleListing, kitchenSinkArticle,
+                articlePage, featuredArticle, productPage, articleListing, kitchenSinkArticle,
                 landingPageExperience, landingLeafSections,
                 campaignPageExperience,
             ]);

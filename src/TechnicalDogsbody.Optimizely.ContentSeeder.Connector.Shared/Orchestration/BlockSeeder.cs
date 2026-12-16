@@ -103,14 +103,15 @@ internal sealed class BlockSeeder(
     }
 
     /// <summary>
-    /// Fills the content areas that block definitions declare with other shared blocks. Runs once every block exists, so a
-    /// block can hold one declared after it. An area that already has items is left alone, so an editor's change is kept
+    /// Fills the content areas that block definitions declare with other shared blocks and keyed pages. Runs once every
+    /// block and page exists, so an area can hold a block declared after it or a page created after the block. An area that already has items is left alone, so an editor's change is kept
     /// and a later Seed only fills areas that are still empty. Set on the master language version only, as page content
     /// areas are.
     /// </summary>
     internal void ApplyContentAreas(
         IEnumerable<BlockDefinition> blocks,
         IReadOnlyDictionary<string, ContentReference> blockRefs,
+        PageLinks links,
         string masterLanguage,
         CancellationToken ct)
     {
@@ -143,10 +144,10 @@ internal sealed class BlockSeeder(
                 var contentArea = new ContentArea();
                 foreach (string id in assignment.BlockIds)
                 {
-                    if (!blockRefs.TryGetValue(id, out var itemRef))
+                    if (!blockRefs.TryGetValue(id, out var itemRef) && !links.TryGetPage(id, out itemRef))
                         throw new InvalidOperationException(
-                            $"ContentAreaAssignment on block '{blockDef.Id}.{assignment.PropertyName}' references unknown BlockId '{id}'. " +
-                            "Ensure this ID is declared in SeedTree.Blocks.");
+                            $"ContentAreaAssignment on block '{blockDef.Id}.{assignment.PropertyName}' references unknown id '{id}'. " +
+                            "Declare a block with this ID in SeedTree.Blocks, or give the target page this key.");
                     contentArea.Items.Add(new ContentAreaItem { ContentLink = itemRef.ToReferenceWithoutVersion() });
                 }
 

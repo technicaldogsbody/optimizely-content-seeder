@@ -151,7 +151,7 @@ new BlockDefinition(
     contentAreaAssignments: [new ContentAreaAssignment(nameof(CardCarouselBlock.Cards), ["card-a", "card-b"])])
 ```
 
-The IDs must be other blocks in `SeedTree.Blocks` (not the block itself, and not a page key: pages are created after every block). The block can be declared before or after the blocks it holds. The area is filled on the master language version once every block exists, and only if it is still empty.
+The IDs can be other blocks in `SeedTree.Blocks` (not the block itself) or the `key` of a page in the tree. The block can be declared before or after what it holds. The area is filled on the master language version once every block and page exists, and only if it is still empty.
 
 ### SeedNode
 

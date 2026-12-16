@@ -1,11 +1,49 @@
+@using EPiServer
 @model CardCarouselBlock
+@inject IContentLoader ContentLoader
+@{
+    // Each item is drawn as the same kind of card, whether it is a block or a page.
+    var cards = (Model.Cards?.Items ?? [])
+        .Select(item => ContentLoader.TryGet<IContent>(item.ContentLink, out var content) ? content : null)
+        .OfType<IContent>()
+        .ToList();
+}
 
 <section class="card-carousel">
     @if (!string.IsNullOrEmpty(Model.Heading))
     {
-        <h3>@Model.Heading</h3>
+        <h3 class="card-carousel-heading">@Model.Heading</h3>
     }
-    <div style="display:flex;gap:1rem;overflow-x:auto">
-        @Html.PropertyFor(m => m.Cards)
+    <div class="card-carousel-track">
+        @foreach (var content in cards)
+        {
+            string kicker; string? title; string? text; ContentReference? image; string? href = null;
+            switch (content)
+            {
+                case TeaserBlock t: (kicker, title, text, image) = ("Teaser", t.Heading, t.Summary, t.ThumbnailImage); break;
+                case PromoBlock p: (kicker, title, text, image) = ("Promo", p.Title, null, p.Image); href = p.LinkUrl; break;
+                case ArticlePage a: (kicker, title, text, image) = ("Article", a.Title ?? a.Name, a.Introduction, a.HeroImage); href = Url.ContentUrl(a.ContentLink); break;
+                default: (kicker, title, text, image) = (content.GetType().BaseType?.Name ?? "Item", content.Name, null, null); break;
+            }
+
+            <article class="card card-carousel-item">
+                @if (!ContentReference.IsNullOrEmpty(image))
+                {
+                    <img class="card-media" src="@Url.ContentUrl(image)" alt="" loading="lazy" />
+                }
+                <div class="card-body">
+                    <span class="card-kicker">@kicker</span>
+                    <h4>@title</h4>
+                    @if (!string.IsNullOrEmpty(text))
+                    {
+                        <p>@text</p>
+                    }
+                    @if (!string.IsNullOrEmpty(href))
+                    {
+                        <div style="margin-top:auto"><a href="@href" class="btn btn-tertiary">Read more</a></div>
+                    }
+                </div>
+            </article>
+        }
     </div>
 </section>

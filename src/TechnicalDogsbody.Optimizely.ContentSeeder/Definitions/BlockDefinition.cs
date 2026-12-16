@@ -46,8 +46,8 @@ public sealed class BlockDefinition
     public string? Instance { get; }
 
     /// <summary>
-    /// Content areas of this block to fill with other shared blocks, by block ID. Applied once every block exists, so a
-    /// block can hold one declared after it. Empty when none are declared.
+    /// Content areas of this block to fill with other shared blocks (by block ID) and keyed pages (by <c>key</c>).
+    /// Applied once every block and page exists, so an area can hold a block declared after it or a page. Empty when none are declared.
     /// </summary>
     public IReadOnlyList<ContentAreaAssignment> ContentAreaAssignments { get; }
 

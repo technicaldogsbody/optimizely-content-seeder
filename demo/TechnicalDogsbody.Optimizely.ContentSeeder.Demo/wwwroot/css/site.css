@@ -558,3 +558,15 @@ a.card:hover { border-color: var(--accent); color: var(--text); transform: trans
 :lang(ja) { font-family: "Noto Sans JP", "Noto Sans SC", var(--font-body); }
 :lang(ko) { font-family: "Noto Sans KR", var(--font-body); }
 
+
+/* Card carousel: spans the whole row of the grid it sits in, then scrolls its cards sideways. */
+.card-carousel { grid-column: 1 / -1; }
+.card-carousel-heading { margin-bottom: 1rem; }
+.card-carousel-track {
+    display: flex;
+    gap: 1.5rem;
+    overflow-x: auto;
+    padding-bottom: .75rem;
+    scroll-snap-type: x mandatory;
+}
+.card-carousel-item { flex: 0 0 min(80%, 300px); height: auto; scroll-snap-align: start; }

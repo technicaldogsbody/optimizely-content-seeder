@@ -41,6 +41,15 @@ public class SeedOrchestratorBlockContentAreaTests
 
     private sealed class StubCard : StubBlock { }
 
+    private sealed class StubPage : PageData
+    {
+        public override string Name { get; set; } = string.Empty;
+        public override int ContentTypeID { get; set; }
+        public override ContentReference ParentLink { get; set; } = ContentReference.EmptyReference;
+        public override Guid ContentGuid { get; set; } = Guid.NewGuid();
+        public override ContentReference ContentLink { get; set; } = ContentReference.EmptyReference;
+    }
+
     private sealed class LambdaSeedDefinition(string id, Func<SeedTree> build) : ISeedDefinition
     {
         public string Id => id;
@@ -60,6 +69,7 @@ public class SeedOrchestratorBlockContentAreaTests
         var repo = new Mock<IContentRepository>();
         repo.Setup(r => r.GetDefault<StubCarousel>(It.IsAny<ContentReference>())).Returns(() => new StubCarousel());
         repo.Setup(r => r.GetDefault<StubCard>(It.IsAny<ContentReference>())).Returns(() => new StubCard());
+        repo.Setup(r => r.GetDefault<StubPage>(It.IsAny<ContentReference>(), It.IsAny<CultureInfo>())).Returns(() => new StubPage());
         repo.Setup(r => r.Save(It.IsAny<IContent>(), It.IsAny<SaveAction>(), It.IsAny<AccessLevel>()))
             .Returns((IContent content, SaveAction _, AccessLevel _) =>
             {
@@ -130,11 +140,21 @@ public class SeedOrchestratorBlockContentAreaTests
     }
 
     [Fact]
-    public void Validate_ABlockAreaNamingAPageKey_Throws()
+    public void Validate_ABlockAreaNamingAPageKey_IsAllowed()
     {
         var tree = new SeedTree(
             blocks: [new BlockDefinition("carousel", typeof(StubCarousel), contentAreaAssignments: [Cards("home")])],
-            nodes: [new SeedNode(typeof(StubCard), key: "home")]);
+            nodes: [new SeedNode(typeof(StubPage), key: "home")]);
+
+        tree.Validate();
+    }
+
+    [Fact]
+    public void Validate_ABlockAreaNamingAnUnknownPageKey_Throws()
+    {
+        var tree = new SeedTree(
+            blocks: [new BlockDefinition("carousel", typeof(StubCarousel), contentAreaAssignments: [Cards("nope")])],
+            nodes: [new SeedNode(typeof(StubPage), key: "home")]);
 
         Assert.Throws<InvalidOperationException>(tree.Validate);
     }
@@ -177,6 +197,28 @@ public class SeedOrchestratorBlockContentAreaTests
         Assert.Equal(2, cards.Count);
         Assert.Equal(
             [cards[1].ContentLink.ID, cards[0].ContentLink.ID], // card-b was created after card-a, so has the higher id
+            carousel.Cards!.Items.Select(i => i.ContentLink.ID));
+    }
+
+    [Fact]
+    public async Task ABlockAreaCanHoldAKeyedPage_AlongsideBlocks()
+    {
+        var tree = new SeedTree(
+            blocks:
+            [
+                new BlockDefinition("carousel", typeof(StubCarousel), contentAreaAssignments: [Cards("card", "article")]),
+                new BlockDefinition("card", typeof(StubCard)),
+            ],
+            nodes: [new SeedNode(typeof(StubPage), key: "article")]);
+        var harness = Build(tree);
+
+        await harness.Sut.SeedAsync();
+
+        var carousel = harness.Saved.Values.OfType<StubCarousel>().Last();
+        var card = harness.Saved.Values.OfType<StubCard>().Single();
+        var page = harness.Saved.Values.OfType<StubPage>().Single();
+        Assert.Equal(
+            [card.ContentLink.ID, page.ContentLink.ID],
             carousel.Cards!.Items.Select(i => i.ContentLink.ID));
     }
 
