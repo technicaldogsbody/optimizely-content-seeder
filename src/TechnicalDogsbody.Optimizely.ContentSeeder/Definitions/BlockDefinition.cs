@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using TechnicalDogsbody.Optimizely.ContentSeeder.Options;
 
 namespace TechnicalDogsbody.Optimizely.ContentSeeder.Definitions;
@@ -58,6 +59,9 @@ public sealed class BlockDefinition
     /// </summary>
     public IReadOnlyList<ContentReferenceAssignment> References { get; }
 
+    /// <summary>Where this block was declared in the seed definition's source, used to point at it when seeding fails.</summary>
+    public SourceLocation Source { get; internal init; }
+
     /// <summary>
     /// Declares a shared block: its id, its content type, and optional configuration, image sizes and videos.
     /// </summary>
@@ -70,7 +74,9 @@ public sealed class BlockDefinition
         string? instance = null,
         IReadOnlyDictionary<string, ImageProvider>? imageProviders = null,
         IReadOnlyList<ContentAreaAssignment>? contentAreaAssignments = null,
-        IReadOnlyList<ContentReferenceAssignment>? references = null)
+        IReadOnlyList<ContentReferenceAssignment>? references = null,
+        [CallerFilePath] string? sourceFile = null,
+        [CallerLineNumber] int sourceLine = 0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(type);
@@ -83,5 +89,6 @@ public sealed class BlockDefinition
         Instance = DefinitionInstance.Normalise(instance);
         ContentAreaAssignments = contentAreaAssignments ?? [];
         References = references ?? [];
+        Source = new SourceLocation(sourceFile, sourceLine);
     }
 }

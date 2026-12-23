@@ -27,6 +27,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Orchestration\PageSeeder.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Orchestration\ResumeIndex.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Orchestration\SaveActions.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Orchestration\SeedFailure.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Orchestration\SeedOrchestrator.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Orchestration\VideoApplier.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Providers\Media\ContentHandleExtensions.cs" />

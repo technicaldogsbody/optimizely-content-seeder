@@ -241,6 +241,11 @@ public sealed class DemoSeedDefinition : IAiSeedDefinition
         // ════════════════════════════════════════════════════════════════════
         var blocks = new List<BlockDefinition>
         {
+#if DEBUG
+            // Deliberately fail before any other content is created, to verify the seed failure diagnostic.
+            new("debug-failure-test", typeof(HeroBlock),
+                configure: (_, _) => throw new InvalidCastException("Debug-only test failure from the first block.")),
+#endif
             new("hero", typeof(HeroBlock), imageSizes: Image(nameof(HeroBlock.BackgroundImage), 1920, 600)),
 
             new("promo1", typeof(PromoBlock), imageSizes: Image(nameof(PromoBlock.Image), 600, 400)),

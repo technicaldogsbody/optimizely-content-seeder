@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using EPiServer.VisualBuilder;
 using TechnicalDogsbody.Optimizely.ContentSeeder.Options;
 
@@ -67,6 +68,9 @@ public sealed class SectionDefinition
     /// </summary>
     public string? Instance { get; }
 
+    /// <summary>Where this section was declared in the seed definition's source, used to point at it when seeding fails.</summary>
+    public SourceLocation Source { get; }
+
     /// <summary>
     /// A section of a page. A structural section is a Visual Builder layout of rows. A shared section is a block used as a section.
     /// </summary>
@@ -78,7 +82,9 @@ public sealed class SectionDefinition
         IReadOnlyList<ISectionRowSource>? rows = null,
         IReadOnlyDictionary<string, VideoSource>? videos = null,
         string? instance = null,
-        IReadOnlyDictionary<string, ImageProvider>? imageProviders = null)
+        IReadOnlyDictionary<string, ImageProvider>? imageProviders = null,
+        [CallerFilePath] string? sourceFile = null,
+        [CallerLineNumber] int sourceLine = 0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(type);
@@ -96,5 +102,6 @@ public sealed class SectionDefinition
         Rows = rows ?? [];
         Videos = videos ?? new Dictionary<string, VideoSource>();
         Instance = DefinitionInstance.Normalise(instance);
+        Source = new SourceLocation(sourceFile, sourceLine);
     }
 }

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using TechnicalDogsbody.Optimizely.ContentSeeder.Options;
 
 namespace TechnicalDogsbody.Optimizely.ContentSeeder.Definitions;
@@ -21,8 +22,11 @@ public static partial class SeedFactory
         string? instance = null,
         IReadOnlyDictionary<string, ImageProvider>? imageProviders = null,
         string? key = null,
-        IReadOnlyList<ContentReferenceAssignment>? references = null)
-        => new(type, count, contentAreaAssignments, configure, imageSizes, children, videos, instance, imageProviders, key, references);
+        IReadOnlyList<ContentReferenceAssignment>? references = null,
+        [CallerFilePath] string? sourceFile = null,
+        [CallerLineNumber] int sourceLine = 0)
+        => new(type, count, contentAreaAssignments, configure, imageSizes, children, videos, instance, imageProviders, key, references,
+            new SourceLocation(sourceFile, sourceLine));
 
     /// <summary>
     /// Points a content reference property at another seeded item: a page's <c>key</c> or a shared block's id. Pass the

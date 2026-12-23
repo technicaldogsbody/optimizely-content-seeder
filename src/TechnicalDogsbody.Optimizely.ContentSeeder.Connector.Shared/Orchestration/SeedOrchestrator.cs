@@ -248,8 +248,9 @@ internal sealed class SeedOrchestrator(
             }
             else
             {
-                blockRef = await Blocks.CreateBlockAsync(
-                    blockDef, definition.Id, masterLanguage, seedRunId, ct, blockType).ConfigureAwait(false);
+                blockRef = await SeedFailure.RunAsync(
+                    $"{Describe(blockType)} '{blockDef.Id}' ({blockDef.Type.Name})", definition.Id, blockDef.Source, blockDef.Type,
+                    _ => Blocks.CreateBlockAsync(blockDef, definition.Id, masterLanguage, seedRunId, ct, blockType)).ConfigureAwait(false);
                 blockRefs[blockDef.Id] = blockRef;
             }
 
@@ -266,8 +267,9 @@ internal sealed class SeedOrchestrator(
                     continue;
                 }
 
-                await Blocks.CreateBlockLanguageBranchAsync(
-                    blockDef, blockRef, definition.Id, masterLanguage, lang, seedRunId, ct, blockType).ConfigureAwait(false);
+                await SeedFailure.RunAsync(
+                    $"{Describe(blockType)} '{blockDef.Id}' ({blockDef.Type.Name}) in language '{lang}'", definition.Id, blockDef.Source, blockDef.Type,
+                    () => Blocks.CreateBlockLanguageBranchAsync(blockDef, blockRef, definition.Id, masterLanguage, lang, seedRunId, ct, blockType)).ConfigureAwait(false);
             }
         }
 
@@ -282,11 +284,14 @@ internal sealed class SeedOrchestrator(
             blockRefs, sectionSet, 0, seedRunId, completePagesQueue, links, ct).ConfigureAwait(false);
 
         // 4. Point content reference properties at keyed pages and shared blocks, now that every page exists.
-        Pages.ApplyReferences(links, blockRefs, masterLanguage, additionalLanguages, ct);
+        Pages.ApplyReferences(links, blockRefs, definition.Id, masterLanguage, additionalLanguages, ct);
 
         // 5. Fill the content areas of blocks that hold other blocks or keyed pages, now that both exist.
-        Blocks.ApplyContentAreas(tree.Blocks, blockRefs, links, masterLanguage, additionalLanguages, ct);
+        Blocks.ApplyContentAreas(tree.Blocks, blockRefs, links, definition.Id, masterLanguage, additionalLanguages, ct);
     }
+
+    private static string Describe(string trackingContentType)
+        => trackingContentType == ContentSeederRecord.ContentTypes.SectionInstance ? "Shared section" : "Block";
 
     // ── private: resuming over existing content ──────────────────────────────
 

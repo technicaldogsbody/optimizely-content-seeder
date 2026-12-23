@@ -29,8 +29,9 @@ public sealed class ExperienceSeedNode : SeedNode
         string? instance = null,
         IReadOnlyDictionary<string, ImageProvider>? imageProviders = null,
         string? key = null,
-        IReadOnlyList<ContentReferenceAssignment>? references = null)
-        : base(type, count, contentAreaAssignments, configure, imageSizes, children, videos, instance, imageProviders, key, references)
+        IReadOnlyList<ContentReferenceAssignment>? references = null,
+        SourceLocation source = default)
+        : base(type, count, contentAreaAssignments, configure, imageSizes, children, videos, instance, imageProviders, key, references, source)
     {
         Sections = sections ?? [];
     }

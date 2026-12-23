@@ -91,6 +91,7 @@ internal sealed class PageSeeder(
     internal void ApplyReferences(
         PageLinks links,
         IReadOnlyDictionary<string, ContentReference> blockRefs,
+        string seedDefinitionId,
         string masterLanguage,
         string[] additionalLanguages,
         CancellationToken ct)
@@ -98,7 +99,11 @@ internal sealed class PageSeeder(
         foreach (var (node, pageRef) in links.Pending)
         {
             ct.ThrowIfCancellationRequested();
+            SeedFailure.Run($"References on page '{node.Type.Name}'", seedDefinitionId, node.Source, node.Type, () => ApplyNode(node, pageRef));
+        }
 
+        void ApplyNode(SeedNode node, ContentReference pageRef)
+        {
             var targets = node.References
                 .Select(reference => (Reference: reference, Property: ReferenceProperty(node, reference), Target: Resolve(node, reference.PropertyName, reference.Key)))
                 .ToList();
@@ -112,7 +117,7 @@ internal sealed class PageSeeder(
                 .Where(t => t.Property.GetCustomAttribute<CultureSpecificAttribute>() is not null)
                 .ToList();
             if (cultureSpecific.Count == 0)
-                continue;
+                return;
 
             foreach (string language in additionalLanguages)
             {
@@ -282,7 +287,7 @@ internal sealed class PageSeeder(
             "which is a block. Use a ContentReference property for a block.");
     }
 
-    private async Task<ContentReference> CreatePageAsync(
+    private Task<ContentReference> CreatePageAsync(
         SeedNode node,
         int instanceIndex,
         ContentReference parent,
@@ -294,6 +299,27 @@ internal sealed class PageSeeder(
         int depth,
         Guid seedRunId,
         ResumeIndex completePagesQueue,
+        CancellationToken ct)
+        => SeedFailure.RunAsync(
+            $"Page '{node.Type.Name}' (copy {instanceIndex + 1} of {node.Count})",
+            seedDefinitionId, node.Source, node.Type,
+            created => CreatePageCoreAsync(
+                node, instanceIndex, parent, seedDefinitionId, language, additionalLanguages,
+                blockRefs, sectionSet, depth, seedRunId, completePagesQueue, created, ct));
+
+    private async Task<ContentReference> CreatePageCoreAsync(
+        SeedNode node,
+        int instanceIndex,
+        ContentReference parent,
+        string seedDefinitionId,
+        string language,
+        string[] additionalLanguages,
+        Dictionary<string, ContentReference> blockRefs,
+        ISectionSet sectionSet,
+        int depth,
+        Guid seedRunId,
+        ResumeIndex completePagesQueue,
+        Action<object> created,
         CancellationToken ct)
     {
         using var _ = SeedInstanceScope.Enter(node.Instance);
@@ -316,6 +342,7 @@ internal sealed class PageSeeder(
         var page = (PageData)_getDefaultTwoParam
             .MakeGenericMethod(node.Type)
             .Invoke(contentRepository, [parent, Cultures.Resolve(language, logger)])!;
+        created(page);
 
         // Use the concrete type (not the Castle proxy) — see CreateBlockLanguageBranchAsync for rationale.
         var props = GetContentProperties(node.Type).ToList();

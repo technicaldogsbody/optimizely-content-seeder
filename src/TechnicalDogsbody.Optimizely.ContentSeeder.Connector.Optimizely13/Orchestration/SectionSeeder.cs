@@ -67,7 +67,10 @@ internal sealed class SectionSeeder(
     public IReadOnlyList<BlockDefinition> SharedSectionBlocks(SeedTree tree)
         => tree.SectionsOf()
             .Where(section => !typeof(SectionData).IsAssignableFrom(section.Type))
-            .Select(section => new BlockDefinition(section.Id, section.Type, section.Configure, section.ImageSizes, section.Videos, section.Instance, section.ImageProviders))
+            .Select(section => new BlockDefinition(section.Id, section.Type, section.Configure, section.ImageSizes, section.Videos, section.Instance, section.ImageProviders)
+            {
+                Source = section.Source
+            })
             .ToList();
 
     /// <inheritdoc/>
@@ -108,8 +111,9 @@ internal sealed class SectionSeeder(
                 continue;
             }
 
-            var blueprintId = await CreateSectionBlueprintAsync(
-                sectionDef, seedDefinitionId, masterLanguage, seedRunId, ct).ConfigureAwait(false);
+            var blueprintId = await SeedFailure.RunAsync(
+                $"Section '{sectionDef.Id}' ({sectionDef.Type.Name})", seedDefinitionId, sectionDef.Source, sectionDef.Type,
+                _ => CreateSectionBlueprintAsync(sectionDef, seedDefinitionId, masterLanguage, seedRunId, ct)).ConfigureAwait(false);
             refs[sectionDef.Id] = new SectionRef(sectionDef, true, blueprintId);
         }
 

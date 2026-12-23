@@ -131,6 +131,7 @@ internal sealed class BlockSeeder(
         IEnumerable<BlockDefinition> blocks,
         IReadOnlyDictionary<string, ContentReference> blockRefs,
         PageLinks links,
+        string seedDefinitionId,
         string masterLanguage,
         string[] additionalLanguages,
         CancellationToken ct)
@@ -142,7 +143,10 @@ internal sealed class BlockSeeder(
             foreach (string language in new[] { masterLanguage }.Concat(additionalLanguages))
             {
                 ct.ThrowIfCancellationRequested();
-                ApplyLinksToLanguage(blockDef, blockRefs, links, language, language == masterLanguage);
+                SeedFailure.Run(
+                    $"Content areas and references of block '{blockDef.Id}' ({blockDef.Type.Name}) in language '{language}'",
+                    seedDefinitionId, blockDef.Source, blockDef.Type,
+                    () => ApplyLinksToLanguage(blockDef, blockRefs, links, language, language == masterLanguage));
             }
         }
     }

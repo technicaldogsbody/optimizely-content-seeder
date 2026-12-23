@@ -65,6 +65,9 @@ public class SeedNode
     /// </summary>
     public IReadOnlyList<ContentReferenceAssignment> References { get; }
 
+    /// <summary>Where this page was declared in the seed definition's source, used to point at it when seeding fails.</summary>
+    public SourceLocation Source { get; }
+
     /// <summary>
     /// A page to seed: its content type, how many copies to create, and the pages beneath it.
     /// </summary>
@@ -79,7 +82,8 @@ public class SeedNode
         string? instance = null,
         IReadOnlyDictionary<string, ImageProvider>? imageProviders = null,
         string? key = null,
-        IReadOnlyList<ContentReferenceAssignment>? references = null)
+        IReadOnlyList<ContentReferenceAssignment>? references = null,
+        SourceLocation source = default)
     {
         ArgumentNullException.ThrowIfNull(type);
         if (count < 0)
@@ -89,6 +93,7 @@ public class SeedNode
 
         Key = key;
         References = references ?? [];
+        Source = source;
 
         Type = type;
         Count = count;
